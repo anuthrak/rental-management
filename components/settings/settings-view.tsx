@@ -15,6 +15,7 @@ import { UtilityRatesSection } from "@/components/settings/utility-rates-section
 import { InvoiceNoteSection } from "@/components/settings/invoice-note-section"
 import { FloorsCapacitySection } from "@/components/settings/floors-capacity-section"
 import { SimpleModeSection } from "@/components/settings/simple-mode-section"
+import { TelegramSection } from "@/components/settings/telegram-section"
 import { GuidedTourSection } from "@/components/settings/guided-tour-section"
 import { DemoPreviewDialog } from "@/components/demo-preview-dialog"
 
@@ -30,6 +31,7 @@ export function SettingsView({
   simpleModeDefault: initialSimpleModeDefault,
   floorPlanLayouts,
   roomCountsByFloor,
+  telegram = null,
   readOnly = false,
 }: {
   banner?: React.ReactNode
@@ -43,6 +45,8 @@ export function SettingsView({
   simpleModeDefault: boolean
   floorPlanLayouts: Record<number, FloorPlanDimensions>
   roomCountsByFloor: Record<number, number>
+  // Null hides the section, as when the bot has not been set up.
+  telegram?: { isConnected: boolean } | null
   // Demo mode: no User row to save to, so every control is disabled.
   readOnly?: boolean
 }) {
@@ -119,6 +123,7 @@ export function SettingsView({
               floorPlanLayouts={floorPlanLayouts}
               roomCountsByFloor={roomCountsByFloor}
             />
+            {telegram && <TelegramSection isConnected={telegram.isConnected} />}
             <GuidedTourSection />
           </div>
         </fieldset>
