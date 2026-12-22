@@ -5,12 +5,23 @@ import { FileText, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { invoiceTotals } from "@/lib/calc"
+import type { Invoice } from "@/lib/types"
 import { formatCurrency } from "@/lib/currency"
 import { useI18n } from "@/components/i18n-provider"
 import { useInvoiceStore } from "@/store/use-invoice-store"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   Empty,
   EmptyContent,
@@ -30,6 +41,9 @@ export function InvoiceHistory({
   const loadInvoice = useInvoiceStore((s) => s.loadInvoice)
   const deleteInvoice = useInvoiceStore((s) => s.deleteInvoice)
   const [query, setQuery] = useState("")
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  // Stays set while the dialog closes, so its text doesn't blank out.
+  const [toDelete, setToDelete] = useState<Invoice | null>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -113,8 +127,11 @@ export function InvoiceHistory({
                   variant="ghost"
                   size="icon"
                   className="min-h-11 min-w-11"
-                  aria-label={`Delete ${inv.invoiceNumber}`}
-                  onClick={() => deleteInvoice(inv.id)}
+                  aria-label={`${t("deleteInvoiceAction")} ${inv.invoiceNumber}`}
+                  onClick={() => {
+                    setToDelete(inv)
+                    setDeleteOpen(true)
+                  }}
                 >
                   <Trash2 className="text-destructive" />
                 </Button>
@@ -128,6 +145,34 @@ export function InvoiceHistory({
           </p>
         )}
       </div>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteInvoiceTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {toDelete &&
+                [toDelete.invoiceNumber, toDelete.guestName, toDelete.roomNumber && `${t("roomLabel")} ${toDelete.roomNumber}`]
+                  .filter(Boolean)
+                  .join(" · ")}
+              <br />
+              {t("deleteInvoiceDesc")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (toDelete) deleteInvoice(toDelete.id)
+                setDeleteOpen(false)
+              }}
+            >
+              {t("deleteInvoiceAction")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -3,6 +3,7 @@
 import { create } from "zustand"
 
 import { DEFAULT_INVOICE_NOTES } from "@/lib/invoice-notes"
+import { todayDateOnly } from "@/lib/date"
 import { MAX_FLOOR_COUNT, MIN_FLOOR_COUNT } from "@/lib/rooms"
 import type { Language } from "@/lib/types"
 
@@ -44,10 +45,6 @@ function uid(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 export const DEFAULT_STANDARD_ROOM_COUNT = 20
 export const DEFAULT_STANDARD_BASE_RATE = 800
 export const DEFAULT_WATER_RATE = 0.5
@@ -61,7 +58,7 @@ export function createTenantDraft(roomId: string, agreedRent = 0): OnboardingTen
     phone: "",
     email: "",
     nationalId: "",
-    leaseStartDate: today(),
+    leaseStartDate: todayDateOnly(),
     leaseEndDate: "",
     agreedRent,
     securityDeposit: 0,

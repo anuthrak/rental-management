@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware"
 
 import type { Currency, Invoice, Language, LineItem, Unit } from "@/lib/types"
 import { invoiceSchema, meterUsage } from "@/lib/types"
+import { firstOfMonthDateOnly, todayDateOnly } from "@/lib/date"
 import { formatInvoiceNumber, nextInvoiceNumber } from "@/lib/invoice-number"
 import { DEFAULT_INVOICE_CATEGORIES, defaultCategoryLineItem } from "@/lib/categories"
 import { DEFAULT_INVOICE_NOTES } from "@/lib/invoice-notes"
@@ -30,16 +31,32 @@ function uid(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
-function firstOfMonth(): string {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
-}
-
 export type Draft = Omit<Invoice, "createdAt">
+
+// What a fresh draft starts with. The signed-in account's saved values
+// replace the stock ones once the invoice page has loaded them.
+interface DraftDefaults {
+  waterRateUsd: number
+  electricRateUsd: number
+  // null = nothing saved, so use the stock notes for the draft's language.
+  notes: string | null
+}
+
+const STOCK_DEFAULTS: DraftDefaults = {
+  waterRateUsd: WATER_RATE_USD,
+  electricRateUsd: ELECTRIC_RATE_USD,
+  notes: null,
+}
+
+// Whether two versions of an invoice bill the same person for the same room
+// and month. When they don't, saving one must never replace the other.
+function isSameBill(a: Draft, b: Draft): boolean {
+  return (
+    a.guestName.trim() === b.guestName.trim() &&
+    a.roomNumber.trim() === b.roomNumber.trim() &&
+    a.dateIn.slice(0, 7) === b.dateIn.slice(0, 7)
+  )
+}
 
 export function newLineItem(partial?: Partial<LineItem>): LineItem {
   return {
@@ -59,13 +76,26 @@ export function newLineItem(partial?: Partial<LineItem>): LineItem {
 // re-add it or add extras. Sourced from the canonical category list
 // (lib/categories.ts) so labels/units/rates stay in sync with the quick-add
 // presets in LineItemTable and the room-drawer's generate-invoice flow.
-function defaultLineItems(language: Language): LineItem[] {
-  return DEFAULT_INVOICE_CATEGORIES.map((category) =>
-    newLineItem(defaultCategoryLineItem(category, language)),
-  )
+function defaultLineItems(
+  language: Language,
+  currency: Currency,
+  defaults: DraftDefaults,
+): LineItem[] {
+  return DEFAULT_INVOICE_CATEGORIES.map((category) => {
+    const item = newLineItem(defaultCategoryLineItem(category, language))
+    if (item.unit === "m³") return { ...item, rate: scaledRate(defaults.waterRateUsd, currency) }
+    if (item.unit === "kW") return { ...item, rate: scaledRate(defaults.electricRateUsd, currency) }
+    if (item.id === SECURITY_FEE_ID) return { ...item, rate: scaledRate(item.rate, currency) }
+    return item
+  })
 }
 
-function makeDraft(invoiceNumber = formatInvoiceNumber(1), language: Language = "en"): Draft {
+function makeDraft(
+  invoiceNumber = formatInvoiceNumber(1),
+  language: Language = "en",
+  currency: Currency = "USD",
+  defaults: DraftDefaults = STOCK_DEFAULTS,
+): Draft {
   return {
     id: uid(),
     invoiceNumber,
@@ -74,20 +104,22 @@ function makeDraft(invoiceNumber = formatInvoiceNumber(1), language: Language = 
     roomNumber: "",
     guestName: "",
     nationalId: "",
-    dateIn: firstOfMonth(),
-    dateOut: today(),
-    currency: "USD",
+    dateIn: firstOfMonthDateOnly(),
+    dateOut: todayDateOnly(),
+    currency,
     language,
-    lineItems: defaultLineItems(language),
-    notes: DEFAULT_INVOICE_NOTES[language],
-    waterRateUsd: WATER_RATE_USD,
-    electricRateUsd: ELECTRIC_RATE_USD,
+    lineItems: defaultLineItems(language, currency, defaults),
+    notes: defaults.notes ?? DEFAULT_INVOICE_NOTES[language],
+    waterRateUsd: defaults.waterRateUsd,
+    electricRateUsd: defaults.electricRateUsd,
   }
 }
 
 interface InvoiceState {
   draft: Draft
   savedInvoices: Invoice[]
+  // Not persisted: re-read from the account on every visit.
+  draftDefaults: DraftDefaults
   errors: Record<string, string>
   hasHydrated: boolean
   setHasHydrated: (v: boolean) => void
@@ -112,6 +144,7 @@ export const useInvoiceStore = create<InvoiceState>()(
     (set, get) => ({
       draft: makeDraft(),
       savedInvoices: [],
+      draftDefaults: STOCK_DEFAULTS,
       errors: {},
       hasHydrated: false,
       setHasHydrated: (v) => set({ hasHydrated: v }),
@@ -144,6 +177,12 @@ export const useInvoiceStore = create<InvoiceState>()(
               }
               if (item.unit === "kW") {
                 return { ...item, rate: scaledRate(nextDraft.electricRateUsd, nextDraft.currency) }
+              }
+              if (
+                item.id === SECURITY_FEE_ID &&
+                item.rate === scaledRate(SECURITY_FEE_AMOUNT, s.draft.currency)
+              ) {
+                return { ...item, rate: scaledRate(SECURITY_FEE_AMOUNT, nextDraft.currency) }
               }
               return item
             })
@@ -229,7 +268,7 @@ export const useInvoiceStore = create<InvoiceState>()(
                       label,
                       quantity: 1,
                       unit: "$" as Unit,
-                      rate: SECURITY_FEE_AMOUNT,
+                      rate: scaledRate(SECURITY_FEE_AMOUNT, s.draft.currency),
                     },
                   ],
             },
@@ -242,9 +281,10 @@ export const useInvoiceStore = create<InvoiceState>()(
       // without ever overwriting text the user actually typed.
       applyAccountNoteTemplate: (template) =>
         set((s) => {
+          const draftDefaults = { ...s.draftDefaults, notes: template }
           const isStockDefault = Object.values(DEFAULT_INVOICE_NOTES).includes(s.draft.notes)
-          if (!isStockDefault || s.draft.notes === template) return s
-          return { draft: { ...s.draft, notes: template } }
+          if (!isStockDefault || s.draft.notes === template) return { draftDefaults }
+          return { draftDefaults, draft: { ...s.draft, notes: template } }
         }),
       // Mirrors applyAccountNoteTemplate's guard exactly: only overwrites
       // while the draft's rates still match the built-in stock defaults, so
@@ -255,19 +295,21 @@ export const useInvoiceStore = create<InvoiceState>()(
       // updateDraft's currency-switch rescale branch).
       applyAccountRates: (waterRateUsd, electricRateUsd) =>
         set((s) => {
+          const draftDefaults = { ...s.draftDefaults, waterRateUsd, electricRateUsd }
           const isStockWater = s.draft.waterRateUsd === WATER_RATE_USD
           const isStockElectric = s.draft.electricRateUsd === ELECTRIC_RATE_USD
-          if (!isStockWater && !isStockElectric) return s
+          if (!isStockWater && !isStockElectric) return { draftDefaults }
           const lineItems = s.draft.lineItems.map((item) => {
-            if (isStockWater && item.unit === "m³" && item.rate === s.draft.waterRateUsd) {
+            if (isStockWater && item.unit === "m³" && item.rate === scaledRate(s.draft.waterRateUsd, s.draft.currency)) {
               return { ...item, rate: scaledRate(waterRateUsd, s.draft.currency) }
             }
-            if (isStockElectric && item.unit === "kW" && item.rate === s.draft.electricRateUsd) {
+            if (isStockElectric && item.unit === "kW" && item.rate === scaledRate(s.draft.electricRateUsd, s.draft.currency)) {
               return { ...item, rate: scaledRate(electricRateUsd, s.draft.currency) }
             }
             return item
           })
           return {
+            draftDefaults,
             draft: {
               ...s.draft,
               lineItems,
@@ -278,16 +320,35 @@ export const useInvoiceStore = create<InvoiceState>()(
         }),
       resetDraft: () =>
         set((s) => ({
+          errors: {},
           draft: {
-            ...makeDraft(nextInvoiceNumber(s.savedInvoices), s.draft.language),
-            currency: s.draft.currency,
-            language: s.draft.language,
+            ...makeDraft(
+              nextInvoiceNumber(s.savedInvoices),
+              s.draft.language,
+              s.draft.currency,
+              s.draftDefaults,
+            ),
             companyName: s.draft.companyName,
             companyAddress: s.draft.companyAddress,
           },
         })),
       saveInvoice: () => {
-        const { draft, savedInvoices } = get()
+        const { savedInvoices } = get()
+        let { draft } = get()
+        const previous = savedInvoices.find((i) => i.id === draft.id)
+        // The draft stays on screen after saving, so it is easy to type the
+        // next tenant's details over it. Keep the earlier invoice and save
+        // this one as new, with its own number unless one was typed in.
+        if (previous && !isSameBill(previous, draft)) {
+          draft = {
+            ...draft,
+            id: uid(),
+            invoiceNumber:
+              draft.invoiceNumber === previous.invoiceNumber
+                ? nextInvoiceNumber(savedInvoices)
+                : draft.invoiceNumber,
+          }
+        }
         const saved: Invoice = { ...draft, createdAt: new Date().toISOString() }
         const existingIndex = savedInvoices.findIndex((i) => i.id === draft.id)
         const nextSaved =
@@ -296,8 +357,8 @@ export const useInvoiceStore = create<InvoiceState>()(
             : [saved, ...savedInvoices]
         // Keep the draft on-screen after saving/sharing (e.g. so the user can
         // export or share right after) — the draft only clears when the user
-        // explicitly hits Reset.
-        set({ savedInvoices: nextSaved })
+        // explicitly starts a new invoice.
+        set({ draft, savedInvoices: nextSaved })
         return saved
       },
       loadInvoice: (id) =>
@@ -336,5 +397,15 @@ export const useInvoiceStore = create<InvoiceState>()(
     },
   ),
 )
+
+// True when everything on screen is already in the saved history, so starting
+// a new invoice loses nothing.
+export function isDraftSaved(draft: Draft, savedInvoices: Invoice[]): boolean {
+  const saved = savedInvoices.find((i) => i.id === draft.id)
+  if (!saved) return false
+  const { createdAt: _createdAt, ...rest } = saved
+  const keys = Object.keys(draft) as (keyof Draft)[]
+  return keys.every((key) => JSON.stringify(draft[key]) === JSON.stringify(rest[key]))
+}
 
 export const UNIT_OPTIONS: Unit[] = ["m³", "kW", "$", "unit", "month"]

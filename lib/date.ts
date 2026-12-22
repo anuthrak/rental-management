@@ -58,6 +58,20 @@ export function todayDateOnly(): string {
   return `${y}-${m}-${day}`
 }
 
+// First calendar day of the current month as "YYYY-MM-DD", from local
+// getters. toISOString() would return the last day of the *previous* month
+// anywhere ahead of UTC, such as Cambodia (UTC+7).
+export function firstOfMonthDateOnly(): string {
+  return `${todayDateOnly().slice(0, 7)}-01`
+}
+
+// First calendar day of next month as "YYYY-MM-DD", from local getters.
+export function firstOfNextMonthDateOnly(): string {
+  const d = new Date()
+  const next = new Date(d.getFullYear(), d.getMonth() + 1, 1)
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`
+}
+
 // Adds `days` (may be negative) to a "YYYY-MM-DD" date-only string, staying
 // in local calendar-date arithmetic throughout — never round-trips through
 // UTC/ISO, so it can't be shifted by the viewer's timezone.

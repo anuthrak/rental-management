@@ -8,6 +8,7 @@
     "vercel-build": "node scripts/deploy-migrations.mjs --vercel-build && next build",
     "start": "next start",
     "lint": "eslint .",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
     "postinstall": "prisma generate"
   },
   "dependencies": {

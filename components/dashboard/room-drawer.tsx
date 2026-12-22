@@ -10,7 +10,7 @@ import { DEFAULT_INVOICE_CATEGORIES, categoryLabel, defaultCategoryLineItem } fr
 import { DEFAULT_FLOOR_COLS, DEFAULT_FLOOR_ROWS, MIN_FLOOR_COUNT, formatFloorLabel } from "@/lib/rooms"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/currency"
-import { formatDateDMY } from "@/lib/date"
+import { firstOfNextMonthDateOnly, formatDateDMY } from "@/lib/date"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { useI18n } from "@/components/i18n-provider"
 import { dictionaries } from "@/lib/i18n"
@@ -47,12 +47,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-
-function nextMonthFirst(): string {
-  const d = new Date()
-  d.setMonth(d.getMonth() + 1, 1)
-  return d.toISOString().slice(0, 10)
-}
 
 export function RoomDrawer({
   room,
@@ -94,7 +88,7 @@ export function RoomDrawer({
 
   const [showInvoiceForm, setShowInvoiceForm] = useState(false)
   const [invoiceAmount, setInvoiceAmount] = useState("")
-  const [invoiceDueDate, setInvoiceDueDate] = useState(nextMonthFirst())
+  const [invoiceDueDate, setInvoiceDueDate] = useState(firstOfNextMonthDateOnly())
   const [endLeaseConfirmOpen, setEndLeaseConfirmOpen] = useState(false)
 
   useEffect(() => {
@@ -111,7 +105,7 @@ export function RoomDrawer({
     setAgreedRent(String(room.targetPrice))
     setShowInvoiceForm(false)
     setInvoiceAmount(room.lease ? String(room.lease.agreedRent) : "")
-    setInvoiceDueDate(nextMonthFirst())
+    setInvoiceDueDate(firstOfNextMonthDateOnly())
   }, [room])
 
   const activeRoom = room ?? cachedRoom
