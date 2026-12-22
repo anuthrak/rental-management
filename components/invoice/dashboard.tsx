@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeft, Building2, Receipt } from "lucide-react"
 
+import type { PaymentDetails } from "@/lib/db/payment-details"
 import { useI18n } from "@/components/i18n-provider"
 import { useInvoiceStore } from "@/store/use-invoice-store"
 import { useSimpleModeStore } from "@/store/use-simple-mode-store"
@@ -20,6 +21,7 @@ export function Dashboard({
   accountNoteTemplate,
   accountWaterRate,
   accountElectricRate,
+  payment,
 }: {
   banner?: React.ReactNode
   // The signed-in account's saved invoice note template (null in demo mode
@@ -30,6 +32,8 @@ export function Dashboard({
   // fetched server-side in app/invoice/page.tsx. Undefined in demo mode.
   accountWaterRate?: number
   accountElectricRate?: number
+  // The payment code to print on receipts, or null when there is none.
+  payment: PaymentDetails | null
 }) {
   const { t } = useI18n()
   const simpleMode = useSimpleModeStore((s) => s.simpleMode)
@@ -147,7 +151,7 @@ export function Dashboard({
                 )}
                 aria-hidden={tab !== "preview"}
               >
-                <InvoicePreview previewRef={previewRef} />
+                <InvoicePreview previewRef={previewRef} payment={payment} />
               </div>
               {tab === "history" && (
                 <InvoiceHistory onLoad={() => setTab("preview")} />
