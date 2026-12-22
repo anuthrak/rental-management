@@ -23,3 +23,17 @@ export const DEFAULT_INVOICE_NOTES: Record<Language, string> = {
 
 - Please maintain dignity in living and respect towards people around you. Thank you.`,
 }
+
+export type NoteLine = { bullet: boolean; text: string }
+
+// Notes are typed as plain text, with "- " starting each rule.
+export function splitNotes(notes: string): NoteLine[] {
+  return notes
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const rule = /^[-•]\s+(.*)$/.exec(line)
+      return rule ? { bullet: true, text: rule[1] } : { bullet: false, text: line }
+    })
+}

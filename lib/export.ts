@@ -49,13 +49,12 @@ async function inlineImages(node: HTMLElement): Promise<() => void> {
 async function nodeToPng(node: HTMLElement): Promise<string> {
   const restoreImages = await inlineImages(node)
   try {
-    // Render at 2x for crisp output. Use the resolved background so the
-    // exported image isn't transparent.
-    const bg = getComputedStyle(document.body).backgroundColor || "#ffffff"
+    // The receipt is 360 px wide, so 3x gives a 1080 px picture, the width of
+    // a phone screen. It has a background of its own; passing the page's here
+    // would replace it, and turn the picture dark in dark mode.
     return await toPng(node, {
-      pixelRatio: 2,
+      pixelRatio: 3,
       cacheBust: true,
-      backgroundColor: bg,
     })
   } finally {
     restoreImages()

@@ -5,6 +5,7 @@ import { ArrowLeft, Settings } from "lucide-react"
 import { toast } from "sonner"
 
 import type { FloorPlanDimensions } from "@/lib/db/queries"
+import type { PaymentDetails } from "@/lib/db/payment-details"
 import type { Currency } from "@/lib/types"
 import { updateUserPreferences } from "@/app/actions/onboarding"
 import { useI18n } from "@/components/i18n-provider"
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { PropertyBusinessSection } from "@/components/settings/property-business-section"
 import { UtilityRatesSection } from "@/components/settings/utility-rates-section"
 import { InvoiceNoteSection } from "@/components/settings/invoice-note-section"
+import { PaymentQrSection } from "@/components/settings/payment-qr-section"
 import { FloorsCapacitySection } from "@/components/settings/floors-capacity-section"
 import { SimpleModeSection } from "@/components/settings/simple-mode-section"
 import { GuidedTourSection } from "@/components/settings/guided-tour-section"
@@ -26,6 +28,7 @@ export function SettingsView({
   defaultWaterRate,
   defaultElectricRate,
   invoiceNoteTemplate: initialInvoiceNoteTemplate,
+  payment = null,
   floorCount,
   simpleModeDefault: initialSimpleModeDefault,
   floorPlanLayouts,
@@ -39,6 +42,7 @@ export function SettingsView({
   defaultWaterRate: number
   defaultElectricRate: number
   invoiceNoteTemplate: string
+  payment?: PaymentDetails | null
   floorCount: number
   simpleModeDefault: boolean
   floorPlanLayouts: Record<number, FloorPlanDimensions>
@@ -113,6 +117,7 @@ export function SettingsView({
           </form>
 
           <div className="mt-8 flex flex-col gap-8">
+            <PaymentQrSection payment={payment} />
             <FloorsCapacitySection
               userId={userId}
               initialFloorCount={floorCount}

@@ -42,6 +42,11 @@ model User {
   defaultWaterRate    Decimal  @default(0.5)
   defaultElectricRate Decimal  @default(0.25)
   invoiceNoteTemplate String?
+  // The text of the KHQR payment code printed on receipts, and the account
+  // numbers shown beside it.
+  paymentQr           String?
+  paymentAccountKhr   String?
+  paymentAccountUsd   String?
   tourCompleted       Boolean  @default(false)
   // Seeds useSimpleModeStore's initial value once per fresh browser/device
   // (see hydrateFromAccount) — a user's later in-session manual toggles
