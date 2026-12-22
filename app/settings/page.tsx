@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 
 import { prisma } from "@/lib/prisma"
 import { clearSession, getSession, isDemoMode } from "@/lib/auth/session"
+import { getPaymentDetails } from "@/lib/db/payment-details"
 import { getFloorPlanLayouts, getRoomCountsByFloor } from "@/lib/db/queries"
 import { getTelegramStatus } from "@/lib/db/telegram"
 import { isBotAvailable } from "@/lib/telegram/api"
@@ -59,9 +60,10 @@ export default async function SettingsPage() {
     redirect("/login")
   }
 
-  const [floorPlanLayouts, roomCountsByFloor, telegram] = await Promise.all([
+  const [floorPlanLayouts, roomCountsByFloor, payment, telegram] = await Promise.all([
     getFloorPlanLayouts(session.userId),
     getRoomCountsByFloor(session.userId),
+    getPaymentDetails(session.userId),
     isBotAvailable() ? getTelegramStatus(session.userId) : null,
   ])
 
@@ -75,6 +77,7 @@ export default async function SettingsPage() {
         defaultWaterRate={user.defaultWaterRate.toNumber()}
         defaultElectricRate={user.defaultElectricRate.toNumber()}
         invoiceNoteTemplate={user.invoiceNoteTemplate ?? ""}
+        payment={payment}
         floorCount={user.floorCount}
         simpleModeDefault={user.simpleModeDefault}
         telegram={telegram}
