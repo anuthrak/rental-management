@@ -3,11 +3,12 @@ import { beforeEach, describe, it } from "node:test"
 
 import { actionErrorText } from "@/lib/action-errors"
 import { dictionaries } from "@/lib/i18n"
-import { readingsToBill } from "@/lib/meter"
+import { invoiceReadingId, readingsToBill } from "@/lib/meter"
 import { toInternationalPhone } from "@/lib/share"
 import { useInvoiceStore } from "@/store/use-invoice-store"
 
-const reading = (day: string, water: number, electric: number) => ({
+const reading = (day: string, water: number, electric: number, id = "logged") => ({
+  id,
   readingDate: new Date(`${day}T03:00:00Z`),
   waterMeterValue: water,
   electricMeterValue: electric,
@@ -50,6 +51,17 @@ describe("readingsToBill", () => {
     assert.deepEqual(result.previous, { water: 13, electric: 1060 })
   })
 
+  it("doesn't bill the same usage twice", () => {
+    const billed = reading("2026-12-22", 13, 1060, invoiceReadingId("user", "invoice"))
+    assert.deepEqual(readingsToBill([billed, december], null, day("2027-01-01")).previous, {
+      water: 13,
+      electric: 1060,
+    })
+    const next = readingsToBill([january, billed, december], null, day("2027-01-01"))
+    assert.deepEqual(next.previous, { water: 13, electric: 1060 })
+    assert.deepEqual(next.recent, { water: 15, electric: 1090 })
+  })
+
   it("copes with a room that has no readings", () => {
     assert.deepEqual(readingsToBill([], null).recent, { water: 0, electric: 0 })
   })
@@ -59,6 +71,7 @@ describe("invoice from a room", () => {
   const store = () => useInvoiceStore.getState()
   const start = () =>
     store().startRoomInvoice({
+      source: { invoiceRecordId: "record", roomId: "room" },
       roomNumber: "101",
       guestName: "Tenant A",
       rentUsd: 150,

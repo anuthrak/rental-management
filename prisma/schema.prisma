@@ -61,6 +61,7 @@ model User {
   leases           Lease[]
   invoices         Invoice[]
   floorPlanLayouts FloorPlanLayout[]
+  savedInvoices    SavedInvoice[]
 }
 
 // Price lives on the Room as the current asking price and can change at any
@@ -192,6 +193,26 @@ model Invoice {
   @@index([roomId])
   @@index([leaseId])
   @@index([userId])
+}
+
+// The backup of the receipts an account saved on the invoice page. The id
+// and contents come from the device that saved it, so both are only ever read
+// together with userId. Separate from Invoice, which tracks who has paid.
+model SavedInvoice {
+  userId    String
+  id        String
+  // The whole receipt as JSON, exactly as the invoice page stores it.
+  data      String
+  // When the device saved or deleted it; the latest change wins.
+  changedAt DateTime
+  deletedAt DateTime?
+  // When this row was last written, so devices can ask for what's new.
+  storedAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, storedAt, id])
 }
 
 // Logs water/electric meter values over time so consumption between two

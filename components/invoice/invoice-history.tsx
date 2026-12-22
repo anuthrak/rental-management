@@ -1,11 +1,13 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { FileText, Search, Trash2 } from "lucide-react"
+import Link from "next/link"
+import { CloudCheck, CloudOff, CloudUpload, FileText, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { invoiceTotals } from "@/lib/calc"
 import type { Invoice } from "@/lib/types"
+import type { BackupStatus } from "@/lib/use-invoice-backup"
 import { formatCurrency } from "@/lib/currency"
 import { useI18n } from "@/components/i18n-provider"
 import { useInvoiceStore } from "@/store/use-invoice-store"
@@ -31,9 +33,36 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 
+const BACKUP_STATUS = {
+  "signed-out": { icon: CloudOff, text: "backupSignedOut" },
+  syncing: { icon: CloudUpload, text: "backupSyncing" },
+  done: { icon: CloudCheck, text: "backupDone" },
+  failed: { icon: CloudOff, text: "backupFailed" },
+} as const
+
+function BackupStatusLine({ status }: { status: BackupStatus }) {
+  const { t } = useI18n()
+  const { icon: Icon, text } = BACKUP_STATUS[status]
+  return (
+    <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Icon className="size-4 shrink-0" />
+      <span>
+        {t(text)}{" "}
+        {status === "signed-out" && (
+          <Link href="/login" className="font-medium underline underline-offset-4">
+            {t("backupSignInAction")}
+          </Link>
+        )}
+      </span>
+    </p>
+  )
+}
+
 export function InvoiceHistory({
+  backupStatus,
   onLoad,
 }: {
+  backupStatus: BackupStatus
   onLoad?: () => void
 }) {
   const { t, locale } = useI18n()
@@ -58,25 +87,29 @@ export function InvoiceHistory({
 
   if (savedInvoices.length === 0) {
     return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <FileText />
-          </EmptyMedia>
-          <EmptyTitle>{t("noHistory")}</EmptyTitle>
-          <EmptyDescription>{t("noHistoryDesc")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button className="min-h-11 w-full" onClick={onLoad}>
-            {t("generateInvoiceAction")}
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <div className="flex flex-col gap-3">
+        <BackupStatusLine status={backupStatus} />
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FileText />
+            </EmptyMedia>
+            <EmptyTitle>{t("noHistory")}</EmptyTitle>
+            <EmptyDescription>{t("noHistoryDesc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button className="min-h-11 w-full" onClick={onLoad}>
+              {t("generateInvoiceAction")}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-3">
+      <BackupStatusLine status={backupStatus} />
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input

@@ -9,6 +9,8 @@ export const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 30 // 30 days
 export type SessionPayload = {
   userId: string
   email: string
+  // Seconds since 1970, as in the token itself.
+  issuedAt: number
 }
 
 function getSecretKey(): Uint8Array {
@@ -19,7 +21,7 @@ function getSecretKey(): Uint8Array {
   return new TextEncoder().encode(secret)
 }
 
-export function signSessionToken(payload: SessionPayload): Promise<string> {
+export function signSessionToken(payload: Pick<SessionPayload, "userId" | "email">): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -33,7 +35,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     if (typeof payload.userId !== "string" || typeof payload.email !== "string") {
       return null
     }
-    return { userId: payload.userId, email: payload.email }
+    return { userId: payload.userId, email: payload.email, issuedAt: payload.iat ?? 0 }
   } catch {
     return null
   }

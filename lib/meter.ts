@@ -1,9 +1,18 @@
 export type MeterValues = { water: number; electric: number }
 
 type Reading = {
+  id: string
   readingDate: Date
   waterMeterValue: number
   electricMeterValue: number
+}
+
+// Readings saved from an invoice are recognised by their id. There is one per
+// invoice, so correcting the invoice corrects its reading.
+const INVOICE_READING_PREFIX = "invoice:"
+
+export function invoiceReadingId(userId: string, invoiceId: string): string {
+  return `${INVOICE_READING_PREFIX}${userId}:${invoiceId}`
 }
 
 // Readings taken this close together belong to the same bill: the number
@@ -23,7 +32,8 @@ function values(reading: Reading | undefined): MeterValues {
 // numbers are typed on the invoice.
 //
 // Usage never reaches back past the reading the lease started with, so a new
-// tenant isn't billed for the one before.
+// tenant isn't billed for the one before. Nor does it reach past the last
+// reading an invoice was saved with, so nothing is billed twice.
 export function readingsToBill(
   readings: Reading[],
   leaseStart: Date | null,
@@ -35,6 +45,9 @@ export function readingsToBill(
     const baseline = usable.findIndex((r) => r.readingDate.getTime() < endOfStartDay)
     if (baseline >= 0) usable = usable.slice(0, baseline + 1)
   }
+
+  const billed = usable.findIndex((r) => r.id.startsWith(INVOICE_READING_PREFIX))
+  if (billed >= 0) usable = usable.slice(0, billed + 1)
 
   const [latest] = usable
   const window = SAME_BILL_DAYS * DAY_MS

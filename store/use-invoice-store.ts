@@ -4,6 +4,14 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 import type { Currency, Invoice, Language, LineItem, Unit } from "@/lib/types"
+import {
+  BACKUP_BATCH_SIZE,
+  EMPTY_BACKUP,
+  mergeInvoiceChanges,
+  type BackupCursor,
+  type BackupState,
+  type InvoiceChange,
+} from "@/lib/invoice-backup"
 import type { MeterValues } from "@/lib/meter"
 import { invoiceSchema, meterUsage } from "@/lib/types"
 import { firstOfMonthDateOnly, todayDateOnly } from "@/lib/date"
@@ -116,12 +124,24 @@ function makeDraft(
   }
 }
 
+// What another account left behind when a different one signed in on this
+// device. It comes back when that account does.
+type StashedAccount = { backup: BackupState; savedInvoices: Invoice[]; draft: Draft }
+
 interface RoomInvoiceInput {
+  source: NonNullable<Invoice["source"]>
   roomNumber: string
   guestName: string
   rentUsd: number
   previousMeter: MeterValues
   recentMeter: MeterValues
+}
+
+// Before anyone has signed in there is nowhere to send a change; openBackup
+// queues everything on the device when someone does.
+function queueChange(backup: BackupState, id: string, changedAt: string): BackupState {
+  if (!backup.accountId) return backup
+  return { ...backup, pending: { ...backup.pending, [id]: changedAt } }
 }
 
 interface InvoiceState {
@@ -131,6 +151,14 @@ interface InvoiceState {
   draftDefaults: DraftDefaults
   errors: Record<string, string>
   hasHydrated: boolean
+  backup: BackupState
+  otherAccounts: Record<string, StashedAccount>
+  // Saved before backups existed, when nothing recorded whose they were.
+  // Every account that signs in on this device keeps seeing them.
+  unownedIds: string[]
+  openBackup: (accountId: string) => void
+  changesToBackUp: () => InvoiceChange[]
+  finishBackup: (stored: InvoiceChange[], received: InvoiceChange[], cursor: BackupCursor | null) => void
   setHasHydrated: (v: boolean) => void
   validateDraft: () => boolean
   clearErrors: () => void
@@ -157,6 +185,77 @@ export const useInvoiceStore = create<InvoiceState>()(
       draftDefaults: STOCK_DEFAULTS,
       errors: {},
       hasHydrated: false,
+      backup: EMPTY_BACKUP,
+      otherAccounts: {},
+      unownedIds: [],
+      // Points the saved invoices at the signed-in account. Whatever is on the
+      // device the first time is queued for upload.
+      openBackup: (accountId) =>
+        set((s) => {
+          if (s.backup.accountId === accountId) return s
+          const queueAll = (invoices: Invoice[]): BackupState => ({
+            accountId,
+            pending: Object.fromEntries(invoices.map((i) => [i.id, i.createdAt])),
+            cursor: null,
+          })
+          if (!s.backup.accountId) {
+            return {
+              backup: queueAll(s.savedInvoices),
+              unownedIds: s.savedInvoices.map((i) => i.id),
+            }
+          }
+
+          const { [accountId]: returning, ...otherAccounts } = s.otherAccounts
+          otherAccounts[s.backup.accountId] = {
+            backup: s.backup,
+            savedInvoices: s.savedInvoices,
+            draft: s.draft,
+          }
+          if (returning) return { ...returning, otherAccounts, errors: {} }
+          const savedInvoices = s.savedInvoices.filter((i) => s.unownedIds.includes(i.id))
+          return {
+            otherAccounts,
+            savedInvoices,
+            backup: queueAll(savedInvoices),
+            errors: {},
+            draft: makeDraft(
+              nextInvoiceNumber(savedInvoices),
+              s.draft.language,
+              s.draft.currency,
+              s.draftDefaults,
+            ),
+          }
+        }),
+      changesToBackUp: () => {
+        const { backup, savedInvoices } = get()
+        return Object.entries(backup.pending)
+          .slice(0, BACKUP_BATCH_SIZE)
+          .map(([id, changedAt]) => ({
+            id,
+            changedAt,
+            invoice: savedInvoices.find((i) => i.id === id) ?? null,
+          }))
+      },
+      finishBackup: (stored, received, cursor) =>
+        set((s) => {
+          const waiting = { ...s.backup.pending }
+          for (const { id, changedAt } of stored) {
+            // Saved again during the upload: that version still has to go up.
+            if (waiting[id] === changedAt) delete waiting[id]
+          }
+          const { saved, pending, added } = mergeInvoiceChanges(s.savedInvoices, waiting, received)
+          // A new device starts at #0001 before the earlier invoices arrive.
+          const numberTaken =
+            !saved.some((i) => i.id === s.draft.id) &&
+            added.some((i) => i.invoiceNumber === s.draft.invoiceNumber)
+          return {
+            savedInvoices: saved,
+            backup: { ...s.backup, pending, cursor },
+            ...(numberTaken && {
+              draft: { ...s.draft, invoiceNumber: nextInvoiceNumber(saved) },
+            }),
+          }
+        }),
       setHasHydrated: (v) => set({ hasHydrated: v }),
       validateDraft: () => {
         const { draft } = get()
@@ -345,7 +444,7 @@ export const useInvoiceStore = create<InvoiceState>()(
       // Starts a new invoice for a room on the dashboard, with the rent and
       // meter values the app already knows. Rent is agreed in USD, so it is
       // converted along with the rates when invoices are made in riel.
-      startRoomInvoice: ({ roomNumber, guestName, rentUsd, previousMeter, recentMeter }) => {
+      startRoomInvoice: ({ source, roomNumber, guestName, rentUsd, previousMeter, recentMeter }) => {
         get().resetDraft()
         const metered = (previous: number, recent: number) => ({
           previousMeter: previous,
@@ -356,6 +455,7 @@ export const useInvoiceStore = create<InvoiceState>()(
         set((s) => ({
           draft: {
             ...s.draft,
+            source,
             roomNumber,
             guestName,
             // A fresh draft has one line per default category, in order.
@@ -385,6 +485,8 @@ export const useInvoiceStore = create<InvoiceState>()(
           draft = {
             ...draft,
             id: uid(),
+            // The room's payment record belongs to the earlier invoice.
+            source: undefined,
             invoiceNumber:
               draft.invoiceNumber === previous.invoiceNumber
                 ? nextInvoiceNumber(savedInvoices)
@@ -400,7 +502,11 @@ export const useInvoiceStore = create<InvoiceState>()(
         // Keep the draft on-screen after saving/sharing (e.g. so the user can
         // export or share right after) — the draft only clears when the user
         // explicitly starts a new invoice.
-        set({ draft, savedInvoices: nextSaved })
+        set((s) => ({
+          draft,
+          savedInvoices: nextSaved,
+          backup: queueChange(s.backup, saved.id, saved.createdAt),
+        }))
         return saved
       },
       loadInvoice: (id) =>
@@ -416,11 +522,18 @@ export const useInvoiceStore = create<InvoiceState>()(
       deleteInvoice: (id) =>
         set((s) => ({
           savedInvoices: s.savedInvoices.filter((i) => i.id !== id),
+          backup: queueChange(s.backup, id, new Date().toISOString()),
         })),
     }),
     {
       name: "rentledger-store",
-      partialize: (s) => ({ draft: s.draft, savedInvoices: s.savedInvoices }),
+      partialize: (s) => ({
+        draft: s.draft,
+        savedInvoices: s.savedInvoices,
+        backup: s.backup,
+        otherAccounts: s.otherAccounts,
+        unownedIds: s.unownedIds,
+      }),
       // Backfill any fields added after a user's localStorage snapshot was
       // written (e.g. utility rates) so number inputs never mount with an
       // undefined value — Base UI locks an input's controlled/uncontrolled
