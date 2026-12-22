@@ -67,6 +67,7 @@ model User {
   invoices         Invoice[]
   floorPlanLayouts FloorPlanLayout[]
   savedInvoices    SavedInvoice[]
+  telegramLink     TelegramLink?
 }
 
 // Price lives on the Room as the current asking price and can change at any
@@ -213,11 +214,29 @@ model SavedInvoice {
   deletedAt DateTime?
   // When this row was last written, so devices can ask for what's new.
   storedAt  DateTime
+  // Set from the Telegram bot. Saving the receipt again leaves it alone.
+  paidAt    DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, id])
   @@index([userId, storedAt, id])
+}
+
+// Connects an account to its owner's private chat with the Telegram bot.
+model TelegramLink {
+  userId            String    @id
+  // Null until Start is pressed in Telegram.
+  chatId            String?   @unique
+  linkCodeHash      String?   @unique
+  linkCodeExpiresAt DateTime?
+  language          String
+  // Day of the month for the billing reminder, or 0 for none.
+  reminderDay       Int       @default(1)
+  // The last month (YYYY-MM) a reminder went out, so none is sent twice.
+  remindedMonth     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Logs water/electric meter values over time so consumption between two
