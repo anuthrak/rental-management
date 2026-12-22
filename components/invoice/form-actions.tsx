@@ -1,11 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import { flushSync } from "react-dom"
 import { Download, FileText, RotateCcw, Save, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { useI18n } from "@/components/i18n-provider"
-import { useInvoiceStore } from "@/store/use-invoice-store"
+import { isDraftSaved, useInvoiceStore } from "@/store/use-invoice-store"
 import { useSimpleModeStore } from "@/store/use-simple-mode-store"
 import { exportAsImage, exportAsPdf, shareInvoice } from "@/lib/export"
 import { AdvancedSection } from "@/components/simple-mode/advanced-section"
@@ -21,6 +22,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
+function fileNameFor(invoiceNumber: string): string {
+  return `invoice-${invoiceNumber.replace(/[^a-z0-9]/gi, "")}`
+}
+
 export function FormActions({
   previewRef,
 }: {
@@ -33,18 +38,40 @@ export function FormActions({
   const resetDraft = useInvoiceStore((s) => s.resetDraft)
   const invoiceNumber = useInvoiceStore((s) => s.draft.invoiceNumber)
 
-  const [resetOpen, setResetOpen] = useState(false)
+  const [newOpen, setNewOpen] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const fileName = `invoice-${invoiceNumber.replace(/[^a-z0-9]/gi, "")}`
+  const fileName = fileNameFor(invoiceNumber)
 
-  function handleSave() {
+  // Returns the saved invoice, or null when a field still needs fixing.
+  function validateAndSave() {
     if (!validateDraft()) {
-      toast.error("Please fix the highlighted fields.")
-      return
+      toast.error(t("fixFieldsError"))
+      return null
     }
-    const saved = saveInvoice()
-    toast.success(t("savedToast"), { description: saved.invoiceNumber })
+    const { draft, savedInvoices } = useInvoiceStore.getState()
+    const wasSavedBefore = savedInvoices.some((i) => i.id === draft.id)
+    // saveInvoice can give the invoice a new number, and the preview has to
+    // show it before it is turned into an image.
+    const saved = flushSync(() => saveInvoice())
+    const keptEarlier = wasSavedBefore && saved.id !== draft.id
+    toast.success(keptEarlier ? t("savedAsNewToast") : t("savedToast"), {
+      description: saved.invoiceNumber,
+    })
+    return saved
+  }
+
+  function startNewInvoice() {
+    resetDraft()
+    setNewOpen(false)
+    toast.success(t("newInvoiceToast"))
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function handleNew() {
+    const { draft, savedInvoices } = useInvoiceStore.getState()
+    if (isDraftSaved(draft, savedInvoices)) startNewInvoice()
+    else setNewOpen(true)
   }
 
   async function runExport(fn: () => Promise<unknown>) {
@@ -60,50 +87,46 @@ export function FormActions({
     }
   }
 
-  function handleQuickShare() {
-    if (!validateDraft()) {
-      toast.error("Please fix the highlighted fields.")
-      return
-    }
-    saveInvoice()
+  function handleShare() {
+    const saved = validateAndSave()
+    if (!saved) return
     runExport(async () => {
-      const result = await shareInvoice(previewRef.current!, fileName)
+      const result = await shareInvoice(previewRef.current!, fileNameFor(saved.invoiceNumber))
       if (result === "downloaded") toast.info(t("shareUnsupported"))
     })
   }
 
+  const newInvoiceButton = (
+    <>
+      <Button variant="outline" className="min-h-11" onClick={handleNew}>
+        <RotateCcw data-icon="inline-start" />
+        {t("reset")}
+      </Button>
+      <AlertDialog open={newOpen} onOpenChange={setNewOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("newInvoiceTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("newInvoiceDesc")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={startNewInvoice}>
+              {t("confirmNewInvoice")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+
   const advancedActions = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        <Button onClick={handleSave} className="min-h-11 flex-1 sm:flex-none">
+        <Button onClick={validateAndSave} className="min-h-11 flex-1 sm:flex-none">
           <Save data-icon="inline-start" />
           {t("save")}
         </Button>
-        <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-          <Button variant="outline" className="min-h-11" onClick={() => setResetOpen(true)}>
-            <RotateCcw data-icon="inline-start" />
-            {t("reset")}
-          </Button>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("resetTitle")}</AlertDialogTitle>
-              <AlertDialogDescription>{t("resetDesc")}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                onClick={() => {
-                  resetDraft()
-                  setResetOpen(false)
-                  toast.success(t("resetToast"))
-                }}
-              >
-                {t("confirmReset")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {!simpleMode && newInvoiceButton}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -137,12 +160,7 @@ export function FormActions({
             size="sm"
             className="min-h-11"
             disabled={busy}
-            onClick={() =>
-              runExport(async () => {
-                const result = await shareInvoice(previewRef.current!, fileName)
-                if (result === "downloaded") toast.info(t("shareUnsupported"))
-              })
-            }
+            onClick={handleShare}
           >
             <Share2 data-icon="inline-start" />
             {t("share")}
@@ -155,10 +173,11 @@ export function FormActions({
   if (simpleMode) {
     return (
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
-        <Button onClick={handleQuickShare} disabled={busy} className="min-h-11">
+        <Button onClick={handleShare} disabled={busy} className="min-h-11">
           <Share2 data-icon="inline-start" />
           {t("shareInvoiceAction")}
         </Button>
+        {newInvoiceButton}
         <AdvancedSection>{advancedActions}</AdvancedSection>
       </div>
     )

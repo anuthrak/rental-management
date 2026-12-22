@@ -40,6 +40,8 @@ pnpm dev
 
 Then open [http://localhost:3000](http://localhost:3000).
 
+Run the tests with `pnpm test`.
+
 ## A design decision I'm proud of
 
 The data model separates a **Room's current asking price** from a **Lease's agreed rent**, so bumping the rent for new tenants doesn't retroactively change what a past tenant owed. "Overdue" invoices are also computed on the fly (unpaid + past due date) instead of a background job flipping a status — one less moving part for what's still an MVP.

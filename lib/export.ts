@@ -104,7 +104,7 @@ export async function exportAsPdf(node: HTMLElement, filename: string) {
 export async function shareInvoice(
   node: HTMLElement,
   filename: string,
-): Promise<"shared" | "downloaded"> {
+): Promise<"shared" | "cancelled" | "downloaded"> {
   const dataUrl = await nodeToPng(node)
   const blob = await (await fetch(dataUrl)).blob()
   const file = new File([blob], `${filename}.png`, { type: "image/png" })
@@ -116,7 +116,13 @@ export async function shareInvoice(
   ) {
     // Share the image alone — no title/text caption, so apps like
     // WhatsApp don't prefill a message such as "invoice-XXX".
-    await navigator.share({ files: [file] })
+    try {
+      await navigator.share({ files: [file] })
+    } catch (err) {
+      // Closing the share sheet without picking an app is not a failure.
+      if (err instanceof Error && err.name === "AbortError") return "cancelled"
+      throw err
+    }
     return "shared"
   }
 
