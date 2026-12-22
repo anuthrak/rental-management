@@ -5,6 +5,7 @@ import { Receipt, Search, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
 import type { DashboardInvoice } from "@/lib/db/queries"
+import { actionErrorText } from "@/lib/action-errors"
 import { formatCurrency } from "@/lib/currency"
 import { formatDateDMY } from "@/lib/date"
 import { shareInvoiceSummary } from "@/lib/share"
@@ -60,9 +61,13 @@ export function PaymentsView({ invoices }: { invoices: DashboardInvoice[] }) {
   function handleToggleStatus(invoiceId: string, isPaid: boolean) {
     setPendingId(invoiceId)
     startTransition(async () => {
-      await setInvoiceStatus(invoiceId, isPaid ? "UNPAID" : "PAID")
-      toast.success(isPaid ? t("invoiceMarkedUnpaidToast") : t("invoiceMarkedPaidToast"))
+      const result = await setInvoiceStatus(invoiceId, isPaid ? "UNPAID" : "PAID")
       setPendingId(null)
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
+      toast.success(isPaid ? t("invoiceMarkedUnpaidToast") : t("invoiceMarkedPaidToast"))
     })
   }
 
@@ -74,6 +79,7 @@ export function PaymentsView({ invoices }: { invoices: DashboardInvoice[] }) {
       phone: invoice.tenantPhone,
       amountLabel: formatCurrency(invoice.amountDue, "USD"),
       dueLabel,
+      t,
     })
     if (result === "copied") toast.success(t("shareCopiedToast"))
   }
@@ -150,7 +156,7 @@ export function PaymentsView({ invoices }: { invoices: DashboardInvoice[] }) {
                     {invoice.roomNumber} &middot; {invoice.tenantName}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    Due {formatDateDMY(invoice.dueDate)}
+                    {t("dueLabel")} {formatDateDMY(invoice.dueDate)}
                   </span>
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">

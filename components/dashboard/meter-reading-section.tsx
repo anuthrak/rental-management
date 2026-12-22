@@ -5,6 +5,7 @@ import { Gauge, Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import type { MeterReadingItem } from "@/lib/db/queries"
+import { actionErrorText } from "@/lib/action-errors"
 import { electricCost, waterCost } from "@/lib/calc"
 import { formatCurrency, formatNumber } from "@/lib/currency"
 import { useI18n } from "@/components/i18n-provider"
@@ -43,12 +44,16 @@ export function MeterReadingSection({
     const water = Number(waterInput)
     const electric = Number(electricInput)
     if (waterInput === "" || electricInput === "" || water < 0 || electric < 0) {
-      toast.error("Enter valid meter values")
+      toast.error(t("invalidMeterError"))
       return
     }
     startTransition(async () => {
-      await logMeterReading({ roomId, waterMeterValue: water, electricMeterValue: electric, notes: notesInput })
-      toast.success("Meter reading logged")
+      const result = await logMeterReading({ roomId, waterMeterValue: water, electricMeterValue: electric, notes: notesInput })
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
+      toast.success(t("meterLoggedToast"))
       setWaterInput("")
       setElectricInput("")
       setNotesInput("")

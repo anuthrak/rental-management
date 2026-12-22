@@ -1,6 +1,7 @@
 "use client"
 
 import { create } from "zustand"
+import { persist } from "zustand/middleware"
 
 import { DEFAULT_INVOICE_NOTES } from "@/lib/invoice-notes"
 import { todayDateOnly } from "@/lib/date"
@@ -102,6 +103,10 @@ export function resolveRooms(state: {
 }
 
 interface OnboardingState {
+  // Whose progress this is. Another account signing in on the same browser
+  // must start fresh rather than see the tenants entered here.
+  ownerId: string | null
+  openFor: (ownerId: string) => void
   step: number
   propertyName: string
   pricingModel: PricingModel
@@ -148,6 +153,7 @@ interface OnboardingState {
 }
 
 const initialState = {
+  ownerId: null as string | null,
   step: 0,
   propertyName: "",
   pricingModel: "standard" as PricingModel,
@@ -167,8 +173,15 @@ const initialState = {
   invoiceNoteTouched: false,
 }
 
-export const useOnboardingStore = create<OnboardingState>()((set) => ({
+export const useOnboardingStore = create<OnboardingState>()(persist((set, get) => ({
   ...initialState,
+
+  openFor: (ownerId) => {
+    // Saved progress is only read here, after the first render, so the
+    // server and browser agree on what that render shows.
+    void useOnboardingStore.persist.rehydrate()
+    if (get().ownerId !== ownerId) set({ ...initialState, ownerId })
+  },
 
   setStep: (step) => set({ step }),
   setPropertyName: (propertyName) => set({ propertyName }),
@@ -256,4 +269,4 @@ export const useOnboardingStore = create<OnboardingState>()((set) => ({
     ),
 
   reset: () => set(initialState),
-}))
+}), { name: "rentledger-onboarding", skipHydration: true }))

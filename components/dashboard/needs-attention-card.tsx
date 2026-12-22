@@ -51,6 +51,7 @@ export function NeedsAttentionCard({
       phone: room.tenant?.phone ?? null,
       amountLabel,
       dueLabel,
+      t,
     })
     if (result === "copied") toast.success(t("shareCopiedToast"))
   }

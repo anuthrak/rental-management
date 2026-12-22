@@ -6,15 +6,15 @@ import { Pencil, Receipt } from "lucide-react"
 import { toast } from "sonner"
 
 import type { DashboardRoom } from "@/lib/db/queries"
-import { DEFAULT_INVOICE_CATEGORIES, categoryLabel, defaultCategoryLineItem } from "@/lib/categories"
+import { actionErrorText } from "@/lib/action-errors"
+import { readingsToBill } from "@/lib/meter"
 import { DEFAULT_FLOOR_COLS, DEFAULT_FLOOR_ROWS, MIN_FLOOR_COUNT, formatFloorLabel } from "@/lib/rooms"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/currency"
 import { firstOfNextMonthDateOnly, formatDateDMY } from "@/lib/date"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { useI18n } from "@/components/i18n-provider"
-import { dictionaries } from "@/lib/i18n"
-import { useInvoiceStore, newLineItem } from "@/store/use-invoice-store"
+import { useInvoiceStore } from "@/store/use-invoice-store"
 import {
   assignTenant,
   createInvoiceRecord,
@@ -70,7 +70,7 @@ export function RoomDrawer({
   accountElectricRate: number
 }) {
   const router = useRouter()
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const [isPending, startTransition] = useTransition()
   const isDesktop = useMediaQuery("(min-width: 640px)")
 
@@ -114,31 +114,32 @@ export function RoomDrawer({
   function handleSavePrice() {
     const value = Number(priceInput)
     if (!value || value <= 0) {
-      toast.error("Enter a valid price")
+      toast.error(t("invalidPriceError"))
       return
     }
     startTransition(async () => {
-      await updateRoomTargetPrice(activeRoom!.id, value)
-      toast.success("Target price updated")
+      const result = await updateRoomTargetPrice(activeRoom!.id, value)
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
+      toast.success(t("targetPriceUpdatedToast"))
       setEditingPrice(false)
     })
   }
 
   function handleSaveName() {
     if (!nameInput.trim()) {
-      toast.error("Enter a valid room name")
+      toast.error(t("invalidRoomNameError"))
       return
     }
     startTransition(async () => {
       const result = await updateRoomName(activeRoom!.id, nameInput)
       if (!result.ok) {
-        // "Room number already exists" has a real translation; every other
-        // server error is shown raw (matches this file's floor-editing path
-        // below and this codebase's server-action-error convention).
-        toast.error(result.error === dictionaries.en.roomExistsError ? t("roomExistsError") : result.error)
+        toast.error(actionErrorText(result.error, t))
         return
       }
-      toast.success("Room name updated")
+      toast.success(t("roomNameUpdatedToast"))
       setEditingName(false)
     })
   }
@@ -162,10 +163,7 @@ export function RoomDrawer({
     startTransition(async () => {
       const result = await updateRoomFloor(activeRoom!.id, value)
       if (!result.ok) {
-        // updateRoomFloor doesn't currently return the room-exists error,
-        // but this stays consistent with the other call sites in case that
-        // ever changes; floor/capacity/not-found errors are shown raw.
-        toast.error(result.error === dictionaries.en.roomExistsError ? t("roomExistsError") : result.error)
+        toast.error(actionErrorText(result.error, t))
         return
       }
       toast.success(t("roomFloorUpdatedToast"))
@@ -177,27 +175,39 @@ export function RoomDrawer({
     e.preventDefault()
     const rent = Number(agreedRent)
     if (!fullName.trim() || !phone.trim() || !rent || rent <= 0) {
-      toast.error("Fill in all fields with a valid rent amount")
+      toast.error(t("assignTenantInvalidError"))
       return
     }
     startTransition(async () => {
-      await assignTenant(activeRoom!.id, { fullName: fullName.trim(), phone: phone.trim(), agreedRent: rent })
-      toast.success("Tenant assigned, room marked occupied")
+      const result = await assignTenant(activeRoom!.id, { fullName: fullName.trim(), phone: phone.trim(), agreedRent: rent })
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
+      toast.success(t("tenantAssignedToast"))
     })
   }
 
   function handleEndLease() {
     if (!activeRoom!.lease || !activeRoom!.tenant) return
     startTransition(async () => {
-      await endLease(activeRoom!.lease!.id, activeRoom!.id, activeRoom!.tenant!.id)
-      toast.success("Lease ended, room marked vacant")
+      const result = await endLease(activeRoom!.lease!.id, activeRoom!.id, activeRoom!.tenant!.id)
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
+      toast.success(t("leaseEndedToast"))
       setEndLeaseConfirmOpen(false)
     })
   }
 
   function handleToggleInvoiceStatus(invoiceId: string, isPaid: boolean) {
     startTransition(async () => {
-      await setInvoiceStatus(invoiceId, isPaid ? "UNPAID" : "PAID")
+      const result = await setInvoiceStatus(invoiceId, isPaid ? "UNPAID" : "PAID")
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
       toast.success(isPaid ? t("invoiceMarkedUnpaidToast") : t("invoiceMarkedPaidToast"))
     })
   }
@@ -207,64 +217,34 @@ export function RoomDrawer({
     if (!activeRoom!.lease || !activeRoom!.tenant) return
     const amount = Number(invoiceAmount)
     if (!amount || amount <= 0) {
-      toast.error("Enter a valid invoice amount")
+      toast.error(t("invalidInvoiceAmountError"))
       return
     }
     startTransition(async () => {
-      await createInvoiceRecord({
+      const result = await createInvoiceRecord({
         roomId: activeRoom!.id,
         tenantId: activeRoom!.tenant!.id,
         leaseId: activeRoom!.lease!.id,
         amountDue: amount,
         dueDate: invoiceDueDate,
       })
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
 
-      const latestReading = activeRoom!.meterReadings[0] ?? null
-      const lastWater = latestReading?.waterMeterValue ?? 0
-      const lastElectric = latestReading?.electricMeterValue ?? 0
+      const { previous, recent } = readingsToBill(
+        activeRoom!.meterReadings,
+        activeRoom!.lease!.startDate,
+      )
       const store = useInvoiceStore.getState()
-      store.resetDraft()
-      // Preload every default category, not just Room Rate/Electricity/Water
-      // — Deposit/Waste/Sanitation/WiFi/Security Fee come from the same
-      // canonical list (lib/categories.ts) so the tenant doesn't have to
-      // quick-add them by hand; Room Rate/Electricity/Water stay
-      // special-cased here since their rate/meter values come from the room.
-      store.updateDraft({
+      store.applyAccountRates(accountWaterRate, accountElectricRate)
+      store.startRoomInvoice({
         roomNumber: activeRoom!.roomNumber,
         guestName: activeRoom!.tenant!.fullName,
-        lineItems: DEFAULT_INVOICE_CATEGORIES.map((category) => {
-          if (category.id === "roomRate") {
-            return newLineItem({
-              label: categoryLabel("roomRate", language),
-              quantity: 1,
-              unit: "month",
-              rate: amount,
-            })
-          }
-          if (category.id === "electricity") {
-            return newLineItem({
-              label: categoryLabel("electricity", language),
-              quantity: 0,
-              unit: "kW",
-              rate: accountElectricRate,
-              previousMeter: lastElectric,
-              recentMeter: lastElectric,
-              previousMeterLocked: true,
-            })
-          }
-          if (category.id === "water") {
-            return newLineItem({
-              label: categoryLabel("water", language),
-              quantity: 0,
-              unit: "m³",
-              rate: accountWaterRate,
-              previousMeter: lastWater,
-              recentMeter: lastWater,
-              previousMeterLocked: true,
-            })
-          }
-          return newLineItem(defaultCategoryLineItem(category, language))
-        }),
+        rentUsd: amount,
+        previousMeter: previous,
+        recentMeter: recent,
       })
       router.push("/invoice")
     })
@@ -297,17 +277,17 @@ export function RoomDrawer({
                     }}
                   />
                   <Button size="sm" disabled={isPending} onClick={handleSaveName}>
-                    Save
+                    {t("saveAction")}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setEditingName(false)}>
-                    Cancel
+                    {t("cancel")}
                   </Button>
                 </>
               ) : (
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Edit room name"
+                  aria-label={t("editRoomNameAriaLabel")}
                   onClick={() => {
                     setNameInput(activeRoom.roomNumber)
                     setEditingName(true)
@@ -325,7 +305,7 @@ export function RoomDrawer({
                   : t("statusMaintenance")}
             </Badge>
           </div>
-          <SheetDescription>Room details and lease management.</SheetDescription>
+          <SheetDescription>{t("roomDrawerDesc")}</SheetDescription>
           <div className="flex items-center gap-2 pt-1">
             {editingPrice ? (
               <>
@@ -339,10 +319,10 @@ export function RoomDrawer({
                   autoFocus
                 />
                 <Button size="sm" disabled={isPending} onClick={handleSavePrice}>
-                  Save
+                  {t("saveAction")}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setEditingPrice(false)}>
-                  Cancel
+                  {t("cancel")}
                 </Button>
               </>
             ) : (
@@ -471,7 +451,7 @@ export function RoomDrawer({
                   )}
                   {activeRoom.lease && (
                     <div className="mt-1 text-xs text-muted-foreground">
-                      Agreed rent: {formatCurrency(activeRoom.lease.agreedRent, "USD")}/mo
+                      {t("agreedRentField")}: {formatCurrency(activeRoom.lease.agreedRent, "USD")}
                     </div>
                   )}
                 </div>
@@ -495,7 +475,7 @@ export function RoomDrawer({
                                 {formatCurrency(invoice.amountDue, "USD")}
                               </span>
                               <span className="text-xs text-muted-foreground">
-                                Due {formatDateDMY(invoice.dueDate)}
+                                {t("dueLabel")} {formatDateDMY(invoice.dueDate)}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -532,7 +512,7 @@ export function RoomDrawer({
 
               {showInvoiceForm ? (
                 <form onSubmit={handleGenerateInvoice} className="flex flex-col gap-4">
-                  <h3 className="font-heading text-sm font-medium">Generate invoice</h3>
+                  <h3 className="font-heading text-sm font-medium">{t("generateInvoiceAction")}</h3>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="invoice-amount">{t("invoiceTotalField")}</Label>
                     <Input
@@ -586,14 +566,15 @@ export function RoomDrawer({
                       <AlertDialogHeader>
                         <AlertDialogTitle>{t("endLeaseTitle")}</AlertDialogTitle>
                         <AlertDialogDescription>
-                          {activeRoom.tenant.fullName} will be removed from {activeRoom.roomNumber} and the
-                          room will be marked vacant. Past invoices are kept.
+                          {activeRoom.tenant.fullName} · {activeRoom.roomNumber}
+                          <br />
+                          {t("endLeaseDesc")}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                         <AlertDialogAction variant="destructive" disabled={isPending} onClick={handleEndLease}>
-                          End lease
+                          {t("endLeaseConfirmAction")}
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>

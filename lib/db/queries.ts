@@ -105,7 +105,7 @@ export type DashboardRoom = {
   gridCol: number | null
   targetPrice: number
   status: RoomStatus
-  lease: { id: string; agreedRent: number } | null
+  lease: { id: string; agreedRent: number; startDate: Date } | null
   tenant: {
     id: string
     fullName: string
@@ -142,7 +142,9 @@ export async function getRooms(userId?: string | null): Promise<DashboardRoom[]>
       gridCol: room.gridCol,
       targetPrice: room.targetPrice.toNumber(),
       status: room.status,
-      lease: lease ? { id: lease.id, agreedRent: lease.agreedRent.toNumber() } : null,
+      lease: lease
+        ? { id: lease.id, agreedRent: lease.agreedRent.toNumber(), startDate: lease.startDate }
+        : null,
       tenant: lease
         ? {
             id: lease.tenant.id,
