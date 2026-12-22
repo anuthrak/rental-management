@@ -61,10 +61,11 @@ async function checkFloorCapacity(
   return { ok: true }
 }
 
-type ActionResult = { ok: true } | { ok: false; error: string }
+type ActionFailure = { ok: false; error: string }
+type ActionResult = { ok: true } | ActionFailure
 
-const NOT_FOUND: ActionResult = { ok: false, error: "Not found" }
-const INVALID: ActionResult = { ok: false, error: "Invalid value" }
+const NOT_FOUND: ActionFailure = { ok: false, error: "Not found" }
+const INVALID: ActionFailure = { ok: false, error: "Invalid value" }
 
 // Every action below takes ids from the browser, so each one has to match the
 // caller's own rows. Guests (null) only ever reach the shared demo rows.
@@ -302,7 +303,7 @@ export async function createInvoiceRecord(input: {
   leaseId: string
   amountDue: number
   dueDate: string
-}): Promise<ActionResult> {
+}): Promise<{ ok: true; id: string } | ActionFailure> {
   const dueDate = new Date(input.dueDate)
   if (!isPositive(input.amountDue) || Number.isNaN(dueDate.getTime())) return INVALID
   const scope = await getScope()
@@ -311,7 +312,7 @@ export async function createInvoiceRecord(input: {
     select: { id: true },
   })
   if (!lease) return NOT_FOUND
-  await prisma.invoice.create({
+  const { id } = await prisma.invoice.create({
     data: {
       roomId: input.roomId,
       tenantId: input.tenantId,
@@ -321,8 +322,9 @@ export async function createInvoiceRecord(input: {
       status: "UNPAID",
       userId: scope.userId,
     },
+    select: { id: true },
   })
   revalidatePath("/")
   revalidatePath("/payments")
-  return { ok: true }
+  return { ok: true, id }
 }

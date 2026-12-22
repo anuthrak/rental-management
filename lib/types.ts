@@ -46,6 +46,9 @@ export const invoiceSchema = z
     waterRateUsd: z.number().min(0, "Must be 0 or more"),
     electricRateUsd: z.number().min(0, "Must be 0 or more"),
     createdAt: z.string(),
+    // Set when the invoice was made from a room, to keep that room's payment
+    // record and meter values in step with it.
+    source: z.object({ invoiceRecordId: z.string(), roomId: z.string() }).optional(),
   })
   .refine((v) => new Date(v.dateOut) >= new Date(v.dateIn), {
     message: "End date must be on or after the start date",

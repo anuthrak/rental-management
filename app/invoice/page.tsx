@@ -16,6 +16,7 @@ export default async function Page() {
   return (
     <Dashboard
       banner={<GlobalStatusBar />}
+      accountId={scopeUserId}
       accountNoteTemplate={accountNoteTemplate}
       accountWaterRate={waterRateUsd}
       accountElectricRate={electricRateUsd}

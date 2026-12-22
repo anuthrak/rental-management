@@ -25,6 +25,13 @@ export async function createSession(user: { id: string; email: string }): Promis
   })
 }
 
+// Someone who uses the app stays signed in: their 30 days start again, at most
+// once a day.
+export async function renewSession(session: SessionPayload): Promise<void> {
+  if (Date.now() / 1000 - session.issuedAt < 60 * 60 * 24) return
+  await createSession({ id: session.userId, email: session.email })
+}
+
 export async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies()
   const token = cookieStore.get(SESSION_COOKIE)?.value

@@ -240,6 +240,7 @@ export function RoomDrawer({
       const store = useInvoiceStore.getState()
       store.applyAccountRates(accountWaterRate, accountElectricRate)
       store.startRoomInvoice({
+        source: { invoiceRecordId: result.id, roomId: activeRoom!.id },
         roomNumber: activeRoom!.roomNumber,
         guestName: activeRoom!.tenant!.fullName,
         rentUsd: amount,

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowLeft, Building2, Receipt } from "lucide-react"
 
 import { useI18n } from "@/components/i18n-provider"
+import { useInvoiceBackup } from "@/lib/use-invoice-backup"
 import { useInvoiceStore } from "@/store/use-invoice-store"
 import { useSimpleModeStore } from "@/store/use-simple-mode-store"
 import { ELECTRIC_RATE_USD } from "@/lib/calc"
@@ -17,11 +18,15 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 export function Dashboard({
   banner,
+  accountId,
   accountNoteTemplate,
   accountWaterRate,
   accountElectricRate,
 }: {
   banner?: React.ReactNode
+  // The signed-in account, or null for a guest whose invoices stay on this
+  // device only.
+  accountId: string | null
   // The signed-in account's saved invoice note template (null in demo mode
   // or if the account hasn't saved one) — fetched server-side in
   // app/invoice/page.tsx and applied post-hydration below.
@@ -37,6 +42,7 @@ export function Dashboard({
   const savedCount = useInvoiceStore((s) => s.savedInvoices.length)
   const applyAccountNoteTemplate = useInvoiceStore((s) => s.applyAccountNoteTemplate)
   const applyAccountRates = useInvoiceStore((s) => s.applyAccountRates)
+  const backupStatus = useInvoiceBackup(accountId)
   const previewRef = useRef<HTMLDivElement | null>(null)
   const [tab, setTab] = useState("preview")
 
@@ -150,7 +156,7 @@ export function Dashboard({
                 <InvoicePreview previewRef={previewRef} />
               </div>
               {tab === "history" && (
-                <InvoiceHistory onLoad={() => setTab("preview")} />
+                <InvoiceHistory backupStatus={backupStatus} onLoad={() => setTab("preview")} />
               )}
             </div>
 
