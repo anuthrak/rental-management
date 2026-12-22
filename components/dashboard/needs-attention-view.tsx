@@ -3,6 +3,7 @@
 import { useTransition } from "react"
 import { toast } from "sonner"
 
+import { actionErrorText } from "@/lib/action-errors"
 import type { AttentionRoom } from "@/lib/needs-attention"
 import type { Currency } from "@/lib/types"
 import { useI18n } from "@/components/i18n-provider"
@@ -23,7 +24,11 @@ export function NeedsAttentionView({
 
   function handleMarkPaid(invoiceId: string) {
     startTransition(async () => {
-      await setInvoiceStatus(invoiceId, "PAID")
+      const result = await setInvoiceStatus(invoiceId, "PAID")
+      if (!result.ok) {
+        toast.error(actionErrorText(result.error, t))
+        return
+      }
       toast.success(t("invoiceMarkedPaidToast"))
     })
   }

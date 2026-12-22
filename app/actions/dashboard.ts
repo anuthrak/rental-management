@@ -61,12 +61,38 @@ async function checkFloorCapacity(
   return { ok: true }
 }
 
-export async function updateRoomTargetPrice(roomId: string, targetPrice: number) {
-  await prisma.room.update({
-    where: { id: roomId },
+type ActionResult = { ok: true } | { ok: false; error: string }
+
+const NOT_FOUND: ActionResult = { ok: false, error: "Not found" }
+const INVALID: ActionResult = { ok: false, error: "Invalid value" }
+
+// Every action below takes ids from the browser, so each one has to match the
+// caller's own rows. Guests (null) only ever reach the shared demo rows.
+async function getScope(): Promise<{ userId: string | null }> {
+  const session = await getSession()
+  return getScopedData(session?.userId ?? null)
+}
+
+function isPositive(value: number): boolean {
+  return Number.isFinite(value) && value > 0
+}
+
+function isNonNegative(value: number): boolean {
+  return Number.isFinite(value) && value >= 0
+}
+
+export async function updateRoomTargetPrice(
+  roomId: string,
+  targetPrice: number,
+): Promise<ActionResult> {
+  if (!isPositive(targetPrice)) return INVALID
+  const { count } = await prisma.room.updateMany({
+    where: { id: roomId, ...(await getScope()) },
     data: { targetPrice },
   })
+  if (count === 0) return NOT_FOUND
   revalidatePath("/")
+  return { ok: true }
 }
 
 export async function updateRoomName(
@@ -77,15 +103,17 @@ export async function updateRoomName(
   if (!trimmed) {
     return { ok: false, error: "Room name is required" }
   }
+  const scope = await getScope()
   try {
-    await prisma.room.update({
-      where: { id: roomId },
+    const { count } = await prisma.room.updateMany({
+      where: { id: roomId, ...scope },
       // floor is no longer recomputed here — renaming a room must never
       // silently move it off a floor the landlord set explicitly (via the
       // Floor field / inline editor). See updateRoomFloor for the dedicated
       // floor-assignment path.
       data: { roomNumber: trimmed },
     })
+    if (count === 0) return NOT_FOUND
   } catch {
     // Most likely the @@unique([userId, roomNumber]) constraint — another
     // room in this account already has that name.
@@ -128,10 +156,18 @@ export async function updateRoomFloor(
 export async function assignTenant(
   roomId: string,
   input: { fullName: string; phone: string; agreedRent: number },
-) {
-  const session = await getSession()
-  const userId = session?.userId ?? null
-  await prisma.$transaction(async (tx) => {
+): Promise<ActionResult> {
+  if (!input.fullName.trim() || !isPositive(input.agreedRent)) return INVALID
+  const scope = await getScope()
+  const { userId } = scope
+  const assigned = await prisma.$transaction(async (tx) => {
+    // Marking the room occupied first both checks who owns it and stops a
+    // second tap from giving it two tenants.
+    const { count } = await tx.room.updateMany({
+      where: { id: roomId, ...scope, leases: { none: { isActive: true } } },
+      data: { status: "OCCUPIED" },
+    })
+    if (count === 0) return false
     const tenant = await tx.tenant.create({
       data: { fullName: input.fullName, phone: input.phone, roomId, userId },
     })
@@ -145,20 +181,27 @@ export async function assignTenant(
         isActive: true,
       },
     })
-    await tx.room.update({
-      where: { id: roomId },
-      data: { status: "OCCUPIED" },
-    })
+    return true
   })
+  if (!assigned) return NOT_FOUND
   revalidatePath("/")
+  return { ok: true }
 }
 
-export async function endLease(leaseId: string, roomId: string, tenantId: string) {
-  await prisma.$transaction(async (tx) => {
-    await tx.lease.update({
-      where: { id: leaseId },
+export async function endLease(
+  leaseId: string,
+  roomId: string,
+  tenantId: string,
+): Promise<ActionResult> {
+  const scope = await getScope()
+  const ended = await prisma.$transaction(async (tx) => {
+    // The lease ties the room and tenant together, so matching all three
+    // against the caller's lease covers the two updates after it.
+    const { count } = await tx.lease.updateMany({
+      where: { id: leaseId, roomId, tenantId, isActive: true, ...scope },
       data: { isActive: false, endDate: new Date() },
     })
+    if (count === 0) return false
     await tx.room.update({
       where: { id: roomId },
       data: { status: "VACANT" },
@@ -167,17 +210,26 @@ export async function endLease(leaseId: string, roomId: string, tenantId: string
       where: { id: tenantId },
       data: { roomId: null },
     })
+    return true
   })
+  if (!ended) return NOT_FOUND
   revalidatePath("/")
+  return { ok: true }
 }
 
-export async function setInvoiceStatus(invoiceId: string, status: "PAID" | "UNPAID") {
-  await prisma.invoice.update({
-    where: { id: invoiceId },
+export async function setInvoiceStatus(
+  invoiceId: string,
+  status: "PAID" | "UNPAID",
+): Promise<ActionResult> {
+  if (status !== "PAID" && status !== "UNPAID") return INVALID
+  const { count } = await prisma.invoice.updateMany({
+    where: { id: invoiceId, ...(await getScope()) },
     data: { status },
   })
+  if (count === 0) return NOT_FOUND
   revalidatePath("/")
   revalidatePath("/payments")
+  return { ok: true }
 }
 
 export async function logMeterReading(input: {
@@ -185,7 +237,15 @@ export async function logMeterReading(input: {
   waterMeterValue: number
   electricMeterValue: number
   notes?: string
-}) {
+}): Promise<ActionResult> {
+  if (!isNonNegative(input.waterMeterValue) || !isNonNegative(input.electricMeterValue)) {
+    return INVALID
+  }
+  const room = await prisma.room.findFirst({
+    where: { id: input.roomId, ...(await getScope()) },
+    select: { id: true },
+  })
+  if (!room) return NOT_FOUND
   await prisma.meterReading.create({
     data: {
       roomId: input.roomId,
@@ -195,6 +255,7 @@ export async function logMeterReading(input: {
     },
   })
   revalidatePath("/")
+  return { ok: true }
 }
 
 export async function createRoom(
@@ -238,21 +299,30 @@ export async function createRoom(
 export async function createInvoiceRecord(input: {
   roomId: string
   tenantId: string
-  leaseId: string | null
+  leaseId: string
   amountDue: number
   dueDate: string
-}) {
-  const session = await getSession()
+}): Promise<ActionResult> {
+  const dueDate = new Date(input.dueDate)
+  if (!isPositive(input.amountDue) || Number.isNaN(dueDate.getTime())) return INVALID
+  const scope = await getScope()
+  const lease = await prisma.lease.findFirst({
+    where: { id: input.leaseId, roomId: input.roomId, tenantId: input.tenantId, ...scope },
+    select: { id: true },
+  })
+  if (!lease) return NOT_FOUND
   await prisma.invoice.create({
     data: {
       roomId: input.roomId,
       tenantId: input.tenantId,
       leaseId: input.leaseId,
       amountDue: input.amountDue,
-      dueDate: new Date(input.dueDate),
+      dueDate,
       status: "UNPAID",
-      userId: session?.userId ?? null,
+      userId: scope.userId,
     },
   })
   revalidatePath("/")
+  revalidatePath("/payments")
+  return { ok: true }
 }

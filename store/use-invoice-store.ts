@@ -4,6 +4,7 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 import type { Currency, Invoice, Language, LineItem, Unit } from "@/lib/types"
+import type { MeterValues } from "@/lib/meter"
 import { invoiceSchema, meterUsage } from "@/lib/types"
 import { firstOfMonthDateOnly, todayDateOnly } from "@/lib/date"
 import { formatInvoiceNumber, nextInvoiceNumber } from "@/lib/invoice-number"
@@ -115,6 +116,14 @@ function makeDraft(
   }
 }
 
+interface RoomInvoiceInput {
+  roomNumber: string
+  guestName: string
+  rentUsd: number
+  previousMeter: MeterValues
+  recentMeter: MeterValues
+}
+
 interface InvoiceState {
   draft: Draft
   savedInvoices: Invoice[]
@@ -134,6 +143,7 @@ interface InvoiceState {
   applyAccountNoteTemplate: (template: string) => void
   applyAccountRates: (waterRateUsd: number, electricRateUsd: number) => void
   resetDraft: () => void
+  startRoomInvoice: (room: RoomInvoiceInput) => void
   saveInvoice: () => Invoice
   loadInvoice: (id: string) => void
   deleteInvoice: (id: string) => void
@@ -332,6 +342,38 @@ export const useInvoiceStore = create<InvoiceState>()(
             companyAddress: s.draft.companyAddress,
           },
         })),
+      // Starts a new invoice for a room on the dashboard, with the rent and
+      // meter values the app already knows. Rent is agreed in USD, so it is
+      // converted along with the rates when invoices are made in riel.
+      startRoomInvoice: ({ roomNumber, guestName, rentUsd, previousMeter, recentMeter }) => {
+        get().resetDraft()
+        const metered = (previous: number, recent: number) => ({
+          previousMeter: previous,
+          recentMeter: recent,
+          quantity: meterUsage(recent, previous),
+          previousMeterLocked: true,
+        })
+        set((s) => ({
+          draft: {
+            ...s.draft,
+            roomNumber,
+            guestName,
+            // A fresh draft has one line per default category, in order.
+            lineItems: s.draft.lineItems.map((item, index) => {
+              switch (DEFAULT_INVOICE_CATEGORIES[index]?.id) {
+                case "roomRate":
+                  return { ...item, rate: scaledRate(rentUsd, s.draft.currency) }
+                case "water":
+                  return { ...item, ...metered(previousMeter.water, recentMeter.water) }
+                case "electricity":
+                  return { ...item, ...metered(previousMeter.electric, recentMeter.electric) }
+                default:
+                  return item
+              }
+            }),
+          },
+        }))
+      },
       saveInvoice: () => {
         const { savedInvoices } = get()
         let { draft } = get()

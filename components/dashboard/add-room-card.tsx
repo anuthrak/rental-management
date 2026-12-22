@@ -5,7 +5,7 @@ import { Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { useI18n } from "@/components/i18n-provider"
-import { dictionaries } from "@/lib/i18n"
+import { actionErrorText } from "@/lib/action-errors"
 import { createRoom } from "@/app/actions/dashboard"
 import { DEFAULT_FLOOR_COLS, DEFAULT_FLOOR_ROWS, MIN_FLOOR_COUNT, deriveFloorFromRoomNumber } from "@/lib/rooms"
 import { Button } from "@/components/ui/button"
@@ -83,7 +83,7 @@ export function AddRoomCard({
     e.preventDefault()
     const price = Number(targetPrice)
     if (!roomNumber.trim() || !price || price <= 0) {
-      toast.error("Enter a room number and a valid target price")
+      toast.error(t("addRoomInvalidError"))
       return
     }
     const floorNum = Math.round(Number(floor))
@@ -106,12 +106,7 @@ export function AddRoomCard({
         floor: floorNum,
       })
       if (!result.ok) {
-        // The server returns the "room already exists" case as a free-text
-        // string that has a real translation (roomExistsError); every other
-        // server error here (floor-related) is intentionally shown raw in
-        // both languages, matching this codebase's server-action-error
-        // convention.
-        toast.error(result.error === dictionaries.en.roomExistsError ? t("roomExistsError") : result.error)
+        toast.error(actionErrorText(result.error, t))
         return
       }
       toast.success(t("roomCreatedToast"))

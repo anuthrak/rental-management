@@ -13,7 +13,7 @@ export default async function OnboardingPage() {
   // "Test Onboarding" shortcut shown in demo mode).
   if (!session) {
     if (demoMode) {
-      return <OnboardingWizard isDemoMode />
+      return <OnboardingWizard ownerId="demo" isDemoMode />
     }
     redirect("/login")
   }
@@ -39,5 +39,5 @@ export default async function OnboardingPage() {
     redirect("/login")
   }
 
-  return <OnboardingWizard />
+  return <OnboardingWizard ownerId={session.userId} />
 }

@@ -1,7 +1,10 @@
 "use server"
 
+import { randomUUID } from "node:crypto"
+
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
+import type { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/prisma"
 import { getSession, isDemoMode } from "@/lib/auth/session"
@@ -120,65 +123,71 @@ export async function completeOnboarding(
         input.tenants.filter((t) => t.roomNumber).map((t) => [t.roomNumber, t]),
       )
 
+      // Ids are made here so each table is one insert. A write per row took
+      // about 160 round trips for 40 tenants, longer than a transaction may
+      // stay open.
+      const rooms: Prisma.RoomCreateManyInput[] = []
+      const readings: Prisma.MeterReadingCreateManyInput[] = []
+      const tenants: Prisma.TenantCreateManyInput[] = []
+      const leases: Prisma.LeaseCreateManyInput[] = []
+
       for (const room of input.rooms) {
         if (!room.roomNumber.trim()) continue
         const tenantInput = tenantsByRoom.get(room.roomNumber)
+        const roomId = randomUUID()
 
-        const createdRoom = await tx.room.create({
-          data: {
-            roomNumber: room.roomNumber,
-            floor: room.floor,
-            targetPrice: room.targetPrice,
-            status: tenantInput ? "OCCUPIED" : "VACANT",
-            userId: session.userId,
-          },
+        rooms.push({
+          id: roomId,
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          targetPrice: room.targetPrice,
+          status: tenantInput ? "OCCUPIED" : "VACANT",
+          userId: session.userId,
         })
-
-        await tx.meterReading.create({
-          data: {
-            roomId: createdRoom.id,
-            waterMeterValue: room.waterMeterStart,
-            electricMeterValue: room.electricMeterStart,
-            notes: "Initial reading (onboarding)",
-          },
+        readings.push({
+          roomId,
+          waterMeterValue: room.waterMeterStart,
+          electricMeterValue: room.electricMeterStart,
+          notes: "Initial reading (onboarding)",
         })
-
         if (!tenantInput) continue
 
-        const tenant = await tx.tenant.create({
-          data: {
-            fullName: tenantInput.fullName,
-            phone: tenantInput.phone || null,
-            email: tenantInput.email || null,
-            nationalId: tenantInput.nationalId || null,
-            roomId: createdRoom.id,
-            userId: session.userId,
-          },
+        const tenantId = randomUUID()
+        tenants.push({
+          id: tenantId,
+          fullName: tenantInput.fullName,
+          phone: tenantInput.phone || null,
+          email: tenantInput.email || null,
+          nationalId: tenantInput.nationalId || null,
+          roomId,
+          userId: session.userId,
         })
-
-        await tx.lease.create({
-          data: {
-            roomId: createdRoom.id,
-            tenantId: tenant.id,
-            userId: session.userId,
-            agreedRent: tenantInput.agreedRent,
-            startDate: new Date(tenantInput.leaseStartDate || new Date().toISOString().slice(0, 10)),
-            endDate: tenantInput.leaseEndDate ? new Date(tenantInput.leaseEndDate) : null,
-            securityDeposit: tenantInput.securityDeposit,
-            securityDepositStatus: tenantInput.securityDepositStatus,
-            isActive: true,
-          },
+        leases.push({
+          roomId,
+          tenantId,
+          userId: session.userId,
+          agreedRent: tenantInput.agreedRent,
+          startDate: new Date(tenantInput.leaseStartDate || new Date().toISOString().slice(0, 10)),
+          endDate: tenantInput.leaseEndDate ? new Date(tenantInput.leaseEndDate) : null,
+          securityDeposit: tenantInput.securityDeposit,
+          securityDepositStatus: tenantInput.securityDepositStatus,
+          isActive: true,
         })
       }
-    })
+
+      await tx.room.createMany({ data: rooms })
+      await tx.meterReading.createMany({ data: readings })
+      await tx.tenant.createMany({ data: tenants })
+      await tx.lease.createMany({ data: leases })
+    }, { timeout: 30_000 })
   } catch (err) {
     console.error("[onboarding] setup failed:", err)
     return { error: "Something went wrong finishing setup. Please try again." }
   }
 
-  // The `tour` flag tells the dashboard's GuidedTour to auto-launch once;
-  // it's stripped from the URL immediately after the tour picks it up.
-  redirect("/?tour=1")
+  // The wizard clears its saved progress and goes to the dashboard itself; a
+  // redirect from here would leave that progress behind in the browser.
+  revalidatePath("/")
 }
 
 export async function skipOnboarding(): Promise<void> {

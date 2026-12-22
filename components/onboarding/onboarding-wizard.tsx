@@ -19,12 +19,27 @@ import { StepTenants } from "@/components/onboarding/step-tenants"
 import { StepPreferences } from "@/components/onboarding/step-preferences"
 import { StepSummary } from "@/components/onboarding/step-summary"
 
-export function OnboardingWizard({ isDemoMode = false }: { isDemoMode?: boolean }) {
+export function OnboardingWizard({
+  ownerId,
+  isDemoMode = false,
+}: {
+  // The account whose setup this is, or "demo".
+  ownerId: string
+  isDemoMode?: boolean
+}) {
   const { t, language } = useI18n()
   const router = useRouter()
   const syncInvoiceNoteLanguage = useOnboardingStore((s) => s.syncInvoiceNoteLanguage)
   const step = useOnboardingStore((s) => s.step)
   const setStep = useOnboardingStore((s) => s.setStep)
+  const reset = useOnboardingStore((s) => s.reset)
+  const openFor = useOnboardingStore((s) => s.openFor)
+  const isReady = useOnboardingStore((s) => s.ownerId === ownerId)
+
+  // Bring back what this account had entered before a refresh.
+  useEffect(() => {
+    openFor(ownerId)
+  }, [openFor, ownerId])
   const propertyName = useOnboardingStore((s) => s.propertyName)
   const pricingModel = useOnboardingStore((s) => s.pricingModel)
   const floorCount = useOnboardingStore((s) => s.floorCount)
@@ -141,9 +156,16 @@ export function OnboardingWizard({ isDemoMode = false }: { isDemoMode?: boolean 
       })
       if (result?.error) {
         toast.error(result.error)
+        return
       }
+      reset()
+      // The `tour` flag tells the dashboard's GuidedTour to auto-launch once;
+      // it's stripped from the URL immediately after the tour picks it up.
+      router.push("/?tour=1")
     })
   }
+
+  if (!isReady) return null
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden px-4 py-6 sm:gap-6 sm:py-10">
