@@ -37,9 +37,17 @@ function loadDatabaseUrl() {
   return null
 }
 
-// Only production deploys migrate. Preview builds may share production's
-// DATABASE_URL, and an unmerged branch must never alter the live schema.
-if (process.argv.includes("--vercel-build") && process.env.VERCEL_ENV !== "production") {
+// Preview builds may share production's DATABASE_URL, and an unmerged branch
+// must never alter the live schema. So they only migrate when
+// MIGRATE_PREVIEW_DATABASE=1 is set for Vercel's Preview environment, which
+// says that previews have a database of their own.
+const migratesPreview =
+  process.env.VERCEL_ENV === "preview" && process.env.MIGRATE_PREVIEW_DATABASE === "1"
+if (
+  process.argv.includes("--vercel-build") &&
+  process.env.VERCEL_ENV !== "production" &&
+  !migratesPreview
+) {
   console.log(`Skipping migrations (VERCEL_ENV=${process.env.VERCEL_ENV ?? "unset"}).`)
   process.exit(0)
 }
