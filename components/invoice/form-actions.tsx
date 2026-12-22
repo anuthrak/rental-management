@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { flushSync } from "react-dom"
-import { Download, FilePlus2, FileText, Save, Share2 } from "lucide-react"
+import { Download, FileText, RotateCcw, Save, Share2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { useI18n } from "@/components/i18n-provider"
@@ -99,8 +99,8 @@ export function FormActions({
   const newInvoiceButton = (
     <>
       <Button variant="outline" className="min-h-11" onClick={handleNew}>
-        <FilePlus2 data-icon="inline-start" />
-        {t("newInvoiceAction")}
+        <RotateCcw data-icon="inline-start" />
+        {t("reset")}
       </Button>
       <AlertDialog open={newOpen} onOpenChange={setNewOpen}>
         <AlertDialogContent>
