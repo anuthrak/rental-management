@@ -50,7 +50,8 @@ export async function removePaymentQr(): Promise<{ ok: boolean }> {
   if (!session) return { ok: false }
   await prisma.user.update({
     where: { id: session.userId },
-    data: { paymentQr: null, paymentAccountKhr: null, paymentAccountUsd: null },
+    // Empty rather than null, so a preset code doesn't come back.
+    data: { paymentQr: "", paymentAccountKhr: null, paymentAccountUsd: null },
     select: { id: true },
   })
   revalidatePath("/invoice")

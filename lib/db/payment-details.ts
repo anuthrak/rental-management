@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma"
 import { parseKhqr } from "@/lib/khqr"
+import { presetFor } from "@/lib/payment-preset"
 
 export type PaymentDetails = {
   qr: string
@@ -14,14 +15,18 @@ export async function getPaymentDetails(userId: string | null): Promise<PaymentD
   if (!userId) return null
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { paymentQr: true, paymentAccountKhr: true, paymentAccountUsd: true },
+    select: { email: true, paymentQr: true, paymentAccountKhr: true, paymentAccountUsd: true },
   })
-  const code = user?.paymentQr ? parseKhqr(user.paymentQr) : null
-  if (!user || !code?.ok) return null
+  if (!user) return null
+  // Null means never set. Empty means removed in Settings, which also turns
+  // the preset off.
+  const saved = user.paymentQr === null ? presetFor(user.email, process.env) : user
+  const code = saved?.paymentQr ? parseKhqr(saved.paymentQr) : null
+  if (!saved || !code?.ok) return null
   return {
     qr: code.payload,
     name: code.name,
-    accountKhr: user.paymentAccountKhr,
-    accountUsd: user.paymentAccountUsd,
+    accountKhr: saved.paymentAccountKhr,
+    accountUsd: saved.paymentAccountUsd,
   }
 }
