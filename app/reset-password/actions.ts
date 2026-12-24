@@ -8,8 +8,14 @@ import { getReset, hashResetCode, isResetCode } from "@/lib/auth/password-reset"
 import { clearDemoMode, createSession } from "@/lib/auth/session"
 import { resetSchema } from "@/lib/auth/validation"
 
+const SIMILAR_PREFIX_LENGTH = 5
+const MAX_SIMILAR = 5
+
 export type ResetActionState =
-  | { error: "resetErrorCode" | "resetErrorPassword" | "resetErrorAccount" | "resetErrorUsed" }
+  | {
+      error: "resetErrorCode" | "resetErrorPassword" | "resetErrorAccount" | "resetErrorUsed"
+      similarEmails?: string[]
+    }
   | undefined
 
 export async function resetPasswordAction(
@@ -24,18 +30,35 @@ export async function resetPasswordAction(
   const parsed = resetSchema.safeParse({ password: formData.get("password") })
   if (!parsed.success) return { error: "resetErrorPassword" }
 
-  // Emails are stored as they were typed at sign-up, so capitals may differ.
+  // Emails are stored as they were typed at sign-up, so capitals may differ,
+  // and two accounts can differ by capitals alone.
   const matches = await prisma.user.findMany({
     where: { email: { contains: reset.email } },
-    select: { id: true, email: true },
+    select: {
+      id: true,
+      email: true,
+      _count: { select: { savedInvoices: true, rooms: true } },
+    },
   })
-  const users = matches.filter((user) => user.email.trim().toLowerCase() === reset.email)
-  if (users.length !== 1) return { error: "resetErrorAccount" }
+  const users = matches
+    .filter((user) => user.email.trim().toLowerCase() === reset.email)
+    .sort((a, b) => b._count.savedInvoices + b._count.rooms - a._count.savedInvoices - a._count.rooms)
+  if (users.length === 0) {
+    // Only someone with the code gets this far, so help them spot a typo.
+    const similar = await prisma.user.findMany({
+      where: { email: { contains: reset.email.slice(0, SIMILAR_PREFIX_LENGTH) } },
+      select: { email: true },
+      take: MAX_SIMILAR,
+    })
+    return { error: "resetErrorAccount", similarEmails: similar.map((user) => user.email) }
+  }
 
+  // They all belong to the same mailbox, so all get the new password, and the
+  // one in use is opened.
   const usedResetCodeHash = hashResetCode(reset.code)
   const { count } = await prisma.user.updateMany({
     where: {
-      id: users[0].id,
+      id: { in: users.map((user) => user.id) },
       OR: [{ usedResetCodeHash: null }, { usedResetCodeHash: { not: usedResetCodeHash } }],
     },
     data: { passwordHash: await hashPassword(parsed.data.password), usedResetCodeHash },
