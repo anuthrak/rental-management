@@ -53,6 +53,16 @@ export function ResetForm() {
                 {t(state.error)}
               </p>
             )}
+            {state?.similarEmails && state.similarEmails.length > 0 && (
+              <div className="text-sm text-muted-foreground">
+                <p>{t("resetSimilarEmails")}</p>
+                <ul className="mt-1 break-all text-foreground">
+                  {state.similarEmails.map((email) => (
+                    <li key={email}>{email}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Button type="submit" disabled={isPending} className="min-h-11 w-full">
               {t("resetSaveButton")}
             </Button>
