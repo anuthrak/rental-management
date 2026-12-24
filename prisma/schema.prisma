@@ -37,6 +37,8 @@ model User {
   email               String   @unique
   name                String?
   passwordHash        String
+  // The last reset code used on this account, so each code works once.
+  usedResetCodeHash   String?
   businessName        String?
   currencyPreference  Currency @default(USD)
   defaultWaterRate    Decimal  @default(0.5)
