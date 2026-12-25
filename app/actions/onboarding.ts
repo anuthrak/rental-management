@@ -49,6 +49,8 @@ export type UserPreferencesInput = {
   // spec's "no signature change needed for C2-C4" note, which appears to
   // have overlooked that business name had no persistence path otherwise.
   businessName: string
+  // What the dashboard and the Telegram bot call the owner.
+  name: string
   currency: "USD" | "KHR"
   waterRate: number
   electricRate: number
@@ -209,6 +211,7 @@ export async function updateUserPreferences(
       where: { id: session.userId },
       data: {
         businessName: input.businessName.trim() || null,
+        name: input.name.trim() || null,
         currencyPreference: input.currency,
         defaultWaterRate: input.waterRate,
         defaultElectricRate: input.electricRate,

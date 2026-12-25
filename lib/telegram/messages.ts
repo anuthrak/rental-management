@@ -51,10 +51,15 @@ function listed<T>(items: T[], line: (item: T) => string): string[] {
   return lines
 }
 
-export function welcomeMessage(language: Language): BotMessage {
+// Greets the owner by the name in their account settings.
+export function greeting(language: Language, name: string | null): string {
+  return `${[translator(language)("botHello"), name?.trim()].filter(Boolean).join(" ")}!`
+}
+
+export function welcomeMessage(language: Language, name: string | null): BotMessage {
   const t = translator(language)
   return {
-    text: t("botWelcome"),
+    text: `${greeting(language, name)} ${t("botChooseButton")}`,
     reply_markup: {
       keyboard: MENU_KEYS.map((key) => [{ text: t(key) }]),
       resize_keyboard: true,

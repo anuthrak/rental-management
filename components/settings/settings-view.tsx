@@ -25,6 +25,7 @@ export function SettingsView({
   banner,
   userId,
   businessName: initialBusinessName,
+  name: initialName,
   currencyPreference,
   defaultWaterRate,
   defaultElectricRate,
@@ -40,6 +41,7 @@ export function SettingsView({
   banner?: React.ReactNode
   userId: string | null
   businessName: string
+  name: string
   currencyPreference: Currency
   defaultWaterRate: number
   defaultElectricRate: number
@@ -58,6 +60,7 @@ export function SettingsView({
   const [isPending, startTransition] = useTransition()
 
   const [businessName, setBusinessName] = useState(initialBusinessName)
+  const [name, setName] = useState(initialName)
   const [currency, setCurrency] = useState<Currency>(currencyPreference)
   const [waterRate, setWaterRate] = useState(defaultWaterRate)
   const [electricRate, setElectricRate] = useState(defaultElectricRate)
@@ -69,6 +72,7 @@ export function SettingsView({
     startTransition(async () => {
       const result = await updateUserPreferences({
         businessName,
+        name,
         currency,
         waterRate,
         electricRate,
@@ -100,6 +104,8 @@ export function SettingsView({
             <PropertyBusinessSection
               businessName={businessName}
               onBusinessNameChange={setBusinessName}
+              name={name}
+              onNameChange={setName}
               currency={currency}
               onCurrencyChange={setCurrency}
               disabled={readOnly}

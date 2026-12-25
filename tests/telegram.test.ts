@@ -3,7 +3,7 @@ import { describe, it } from "node:test"
 
 import { dictionaries } from "@/lib/i18n"
 import { billsToMake, cambodiaDate, isReminderDue, shiftMonth, type Bill } from "@/lib/telegram/billing"
-import { menuKeyFor, unpaidMessage } from "@/lib/telegram/messages"
+import { greeting, menuKeyFor, unpaidMessage } from "@/lib/telegram/messages"
 
 function bill(roomNumber: string, patch: Partial<Bill> = {}): Bill {
   return {
@@ -31,6 +31,14 @@ describe("dates", () => {
   it("moves across a year", () => {
     assert.equal(shiftMonth("2027-01", -1), "2026-12")
     assert.equal(shiftMonth("2026-12", 1), "2027-01")
+  })
+})
+
+describe("greeting", () => {
+  it("uses the owner's name when there is one", () => {
+    assert.equal(greeting("en", " Sokha "), "Hello Sokha!")
+    assert.equal(greeting("km", "សុខា"), "សួស្តី សុខា!")
+    assert.equal(greeting("en", null), "Hello!")
   })
 })
 
