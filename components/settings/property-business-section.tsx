@@ -22,12 +22,16 @@ const CURRENCY_LABEL_KEYS: Record<Currency, TranslationKey> = {
 export function PropertyBusinessSection({
   businessName,
   onBusinessNameChange,
+  name,
+  onNameChange,
   currency,
   onCurrencyChange,
   disabled = false,
 }: {
   businessName: string
   onBusinessNameChange: (value: string) => void
+  name: string
+  onNameChange: (value: string) => void
   currency: Currency
   onCurrencyChange: (value: Currency) => void
   disabled?: boolean
@@ -37,6 +41,16 @@ export function PropertyBusinessSection({
   return (
     <section className="flex flex-col gap-4">
       <h2 className="font-heading text-base font-medium">{t("propertyBusinessSectionTitle")}</h2>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="settings-name">{t("ownerNameField")}</Label>
+        <Input
+          id="settings-name"
+          className="h-11 w-full"
+          value={name}
+          onChange={(e) => onNameChange(e.target.value)}
+          maxLength={60}
+        />
+      </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="settings-business-name">{t("propertyNameField")}</Label>
         <Input

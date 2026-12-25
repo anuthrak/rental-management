@@ -27,6 +27,7 @@ export default async function SettingsPage() {
         banner={<GlobalStatusBar />}
         userId={null}
         businessName=""
+        name=""
         currencyPreference="USD"
         defaultWaterRate={WATER_RATE_USD}
         defaultElectricRate={ELECTRIC_RATE_USD}
@@ -43,6 +44,7 @@ export default async function SettingsPage() {
     where: { id: session.userId },
     select: {
       businessName: true,
+      name: true,
       currencyPreference: true,
       defaultWaterRate: true,
       defaultElectricRate: true,
@@ -73,6 +75,7 @@ export default async function SettingsPage() {
         banner={<GlobalStatusBar />}
         userId={session.userId}
         businessName={user.businessName ?? ""}
+        name={user.name ?? ""}
         currencyPreference={user.currencyPreference}
         defaultWaterRate={user.defaultWaterRate.toNumber()}
         defaultElectricRate={user.defaultElectricRate.toNumber()}

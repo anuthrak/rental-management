@@ -13,6 +13,7 @@ import {
 import { callTelegram, type BotMessage } from "@/lib/telegram/api"
 import { billsToMake, cambodiaDate, isReminderDue, shiftMonth } from "@/lib/telegram/billing"
 import {
+  greeting,
   menuKeyFor,
   reminderDayMessage,
   toMakeMessage,
@@ -82,7 +83,7 @@ async function handleMessage(message: NonNullable<Update["message"]>): Promise<v
       await send(chatId, reminderDayMessage(language, link.reminderDay))
       break
     default:
-      await send(chatId, welcomeMessage(language))
+      await send(chatId, welcomeMessage(language, link.user.name))
   }
 }
 
@@ -136,7 +137,7 @@ export async function sendReminders(now: Date = new Date()): Promise<number> {
       const language = link.language as Language
       const message = await toMake(link.userId, language, month)
       await send(link.chatId, {
-        text: `${translator(language)("botReminderText")}\n\n${message.text}`,
+        text: `${greeting(language, link.user.name)}\n${translator(language)("botReminderText")}\n\n${message.text}`,
       })
       sent++
     } catch (err) {

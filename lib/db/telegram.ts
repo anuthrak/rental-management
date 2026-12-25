@@ -7,6 +7,8 @@ import type { Invoice, Language } from "@/lib/types"
 
 const LINK_CODE_MINUTES = 15
 
+const withName = { user: { select: { name: true } } } as const
+
 function hash(code: string): string {
   return createHash("sha256").update(code).digest("hex")
 }
@@ -54,12 +56,13 @@ export async function redeemLinkCode(code: string, chatId: string) {
         linkCodeExpiresAt: null,
         remindedMonth: remindedMonthFor(link.reminderDay),
       },
+      include: withName,
     })
   })
 }
 
 export async function getLinkByChat(chatId: string) {
-  return prisma.telegramLink.findUnique({ where: { chatId } })
+  return prisma.telegramLink.findUnique({ where: { chatId }, include: withName })
 }
 
 export async function removeTelegramLink(userId: string): Promise<void> {
@@ -125,7 +128,10 @@ export async function setBillPaid(userId: string, id: string, isPaid: boolean): 
 }
 
 export async function getConnectedLinks() {
-  return prisma.telegramLink.findMany({ where: { chatId: { not: null }, reminderDay: { gt: 0 } } })
+  return prisma.telegramLink.findMany({
+    where: { chatId: { not: null }, reminderDay: { gt: 0 } },
+    include: withName,
+  })
 }
 
 // Returns false if another run has already taken this month's reminder.
